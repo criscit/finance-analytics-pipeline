@@ -165,7 +165,7 @@ def _build_synthetic_export(tmp_path: Path) -> ExportArtifacts:
 
     manifest = metadata_dir / "manifest.json"
     manifest_data = {
-        "table": "prod_imart.t_bank_transactions",
+        "table": "prod_integration_mart.t_bank_transactions",
         "csv_path": str(snapshot_csv),
         "latest_path": str(latest_csv),
         "row_count": len(rows) - 1,  # exclude header row

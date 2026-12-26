@@ -2,6 +2,7 @@
     materialized='view'
 ) }}
 
+with transactions as (
 -- T Bank transactions (RUB)
 select
   transacted_at_utc + interval '3 hours' as transacted_at,
@@ -19,16 +20,35 @@ select
 from
   {{ ref('mart_load_t_bank_transactions') }}
 
+{% for marketplace in ['wb', 'ozon'] %}
 union all
 
--- BakAi Bank transactions (KGS with USD exchange rate)
+select
+  transacted_at_utc + interval '3 hours' as transacted_at,
+  platform_name,
+  operation_kind as category,
+  description,
+  transaction_amt as amount_currency,
+  transaction_currency_cd as currency,
+  transaction_amt as amount_rub,
+  null::decimal(18,2) as amount_usd,
+  null::decimal(18,6) as executed_rate_rub,
+  null::decimal(18,6) as executed_rate_usd,
+  null::decimal(18,6) as close_rate_rub,
+  null::decimal(18,6) as close_rate_usd
+from {{ ref('mart_load_' ~ marketplace ~ '_transactions') }}
+{% endfor %}
+
+union all
+
+-- BakAi Bank transactions in the statement account currency
 select
   transacted_at_utc as transacted_at,
   'BakAi Bank' as platform_name,
   null as category,
   description,
   transaction_amt as amount_currency,
-  null as currency,
+  transaction_currency_cd as currency,
   null::decimal(18,2) as amount_rub,
   null as amount_usd,
   null::decimal(18,6) as executed_rate_rub,
@@ -100,7 +120,7 @@ union all
 
 -- Binance P2P Trades - Fiat side
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'P2P Trade' as category,
   trade_type || ' ' || cast(amount as varchar) || ' ' || asset || ' via ' || pay_method_name || ' - Fiat' as description,
@@ -126,7 +146,7 @@ union all
 
 -- Binance P2P Trades - Crypto side
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'P2P Trade' as category,
   trade_type || ' ' || cast(amount as varchar) || ' ' || asset || ' via ' || pay_method_name || ' - Crypto' as description,
@@ -148,7 +168,7 @@ union all
 
 -- Binance P2P Trades - Fee
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Fee' as category,
   'P2P trading fee for ' || trade_type || ' ' || asset as description,
@@ -169,7 +189,7 @@ union all
 
 -- Binance Convert Trades - From (what you gave up)
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Convert' as category,
   'Convert ' || cast(from_amt as varchar) || ' ' || from_asset || ' to ' || cast(to_amt as varchar) || ' ' || to_asset || ' - From' as description,
@@ -192,7 +212,7 @@ union all
 
 -- Binance Convert Trades - To (what you received)
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Convert' as category,
   'Convert ' || cast(from_amt as varchar) || ' ' || from_asset || ' to ' || cast(to_amt as varchar) || ' ' || to_asset || ' - To' as description,
@@ -215,7 +235,7 @@ union all
 
 -- Bybit Spot Orders - Sold crypto (what you gave up)
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Spot Trade' as category,
   side || ' ' || symbol || ' @ ' || cast(exec_price as varchar) || ' - Sold' as description,
@@ -243,7 +263,7 @@ union all
 
 -- Bybit Spot Orders - Bought crypto (what you received)
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Spot Trade' as category,
   side || ' ' || symbol || ' @ ' || cast(exec_price as varchar) || ' - Bought' as description,
@@ -271,7 +291,7 @@ union all
 
 -- Bybit Spot Orders - Trading Fee
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Fee' as category,
   'Trading fee for ' || side || ' ' || symbol as description,
@@ -335,7 +355,7 @@ union all
 
 -- Bybit Deposits
 select
-  success_at_utc + interval '3 hours' as transacted_at,
+  (success_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Deposit' as category,
   'Deposit ' || cast(amount as varchar) || ' ' || coin || ' via ' || chain as description,
@@ -358,7 +378,7 @@ union all
 
 -- Bybit Deposits - Fee
 select
-  success_at_utc + interval '3 hours' as transacted_at,
+  (success_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Fee' as category,
   'Deposit fee for ' || coin || ' via ' || chain as description,
@@ -383,7 +403,7 @@ union all
 
 -- Bybit Withdrawals
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Withdrawal' as category,
   'Withdraw ' || cast(amount as varchar) || ' ' || coin || ' via ' || chain as description,
@@ -406,7 +426,7 @@ union all
 
 -- Bybit Withdrawals - Fee
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Fee' as category,
   'Withdrawal fee for ' || coin || ' via ' || chain as description,
@@ -644,26 +664,31 @@ where
 
 union all
 
--- Telegram P2P Trades - Consolidated
+-- Telegram P2P trades exchange two currencies. Fees stay separate below.
 select
   completed_at_utc + interval '3 hours' as transacted_at,
   'Telegram' as platform_name,
   'P2P Trade' as category,
   ad_type || ' as ' || role || ' - ' || cast(net_crypto_amt as varchar) || ' ' ||
-    crypto_currency || ' for ' || cast(fiat_amt as varchar) || ' ' || fiat_currency as description,
-  case
-    when upper(role) = 'BUYER' then net_crypto_amt
-    when upper(role) = 'SELLER' then -1.0 * net_crypto_amt
-  end as amount_currency,
-  crypto_currency as currency,
-  null::decimal(18,2) as amount_rub,
-  null::decimal(18,2) as amount_usd,
-  null::decimal(18,6) as executed_rate_rub,
-  price as executed_rate_usd,
+    crypto_currency || ' for ' || cast(fiat_amt as varchar) || ' ' || fiat_currency ||
+    ' - ' || leg.side as description,
+  leg.amount as amount_currency,
+  leg.currency,
+  case when leg.currency = 'RUB' then leg.amount end as amount_rub,
+  case when leg.currency = 'USD' then leg.amount end as amount_usd,
+  case when fiat_currency = 'RUB' then price end as executed_rate_rub,
+  case when fiat_currency = 'USD' then price end as executed_rate_usd,
   null::decimal(18,6) as close_rate_rub,
   null::decimal(18,6) as close_rate_usd
 from
   {{ ref('mart_load_telegram_p2p_trades') }}
+cross join lateral (
+  values
+    ('Crypto', crypto_currency, case upper(role)
+      when 'BUYER' then net_crypto_amt when 'SELLER' then -net_crypto_amt end),
+    ('Fiat', fiat_currency, case upper(role)
+      when 'BUYER' then -fiat_amt when 'SELLER' then fiat_amt end)
+) as leg(side, currency, amount)
 
 union all
 
@@ -690,7 +715,7 @@ union all
 
 -- Binance Fiat Orders
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Fiat ' || transaction_type as category,
   transaction_type || ' ' || cast(indicated_amt as varchar) || ' via ' || method as description,
@@ -709,7 +734,7 @@ union all
 
 -- Binance Fiat Orders - Fee
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Fee' as category,
   'Fiat ' || transaction_type || ' fee via ' || method as description,
@@ -730,7 +755,7 @@ union all
 
 -- Bybit Convert Trades - From (what you gave up)
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Convert' as category,
   'Convert ' || cast(from_amt as varchar) || ' ' || from_coin || ' to ' || cast(to_amt as varchar) || ' ' || to_coin || ' - From' as description,
@@ -753,7 +778,7 @@ union all
 
 -- Bybit Convert Trades - To (what you received)
 select
-  created_at_utc + interval '3 hours' as transacted_at,
+  (created_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Bybit' as platform_name,
   'Convert' as category,
   'Convert ' || cast(from_amt as varchar) || ' ' || from_coin || ' to ' || cast(to_amt as varchar) || ' ' || to_coin || ' - To' as description,
@@ -776,7 +801,7 @@ union all
 
 -- Binance Fiat Payments - Fiat side
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Fiat Payment' as category,
   transaction_type || ' ' || cast(obtain_amt as varchar) || ' ' || crypto_currency || ' for ' || cast(source_amt as varchar) || ' ' || fiat_currency || ' via ' || payment_method || ' - Fiat' as description,
@@ -802,7 +827,7 @@ union all
 
 -- Binance Fiat Payments - Crypto side
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Fiat Payment' as category,
   transaction_type || ' ' || cast(obtain_amt as varchar) || ' ' || crypto_currency || ' for ' || cast(source_amt as varchar) || ' ' || fiat_currency || ' via ' || payment_method || ' - Crypto' as description,
@@ -824,7 +849,7 @@ union all
 
 -- Binance Fiat Payments - Fee
 select
-  executed_at_utc + interval '3 hours' as transacted_at,
+  (executed_at_utc at time zone 'UTC') + interval '3 hours' as transacted_at,
   'Binance' as platform_name,
   'Fee' as category,
   'Fiat payment fee via ' || payment_method as description,
@@ -845,7 +870,7 @@ union all
 
 -- Bybit Earn Yield (Staking/APY yield distributions)
 select
-  created_at_utc as transacted_at,
+  (created_at_utc at time zone 'Europe/Moscow') as transacted_at,
   'Bybit' as platform_name,
   'Yield' as category,
   'Earn yield distribution (' || yieldType || ')' as description,
@@ -863,3 +888,10 @@ select
   null::decimal(18,6) as close_rate_usd
 from
   {{ ref('mart_load_bybit_earn_yield') }}
+)
+
+select
+  transacted_at, platform_name, category, null::varchar as subcategory, description,
+  amount_currency, currency, amount_rub, amount_usd,
+  executed_rate_rub, executed_rate_usd, close_rate_rub, close_rate_usd
+from transactions

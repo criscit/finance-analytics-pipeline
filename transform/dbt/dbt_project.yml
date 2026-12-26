@@ -24,7 +24,7 @@ models:
       +schema: mart
 
     integration_marts:
-      +schema: imart
+      +schema: integration_mart
       +materialized: view
 
 seeds:

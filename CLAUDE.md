@@ -190,7 +190,7 @@ Models follow a medallion architecture:
   - Pattern: `mart_load_{source}_{data_type}.sql`
   - Materialized as tables for performance
 
-- **Integration Marts** (`prod_imart` schema): Cross-source unified views (VIEWs)
+- **Integration Marts** (`prod_integration_mart` schema): Cross-source unified views (VIEWs)
   - Example: `imart_bind_transactions.sql` (combines T Bank + Bakai Bank + Telegram + Crypto)
   - Materialized as views for flexibility
 
@@ -205,7 +205,7 @@ All models materialize as tables except integration marts (views).
 - `prod_stg`: Staging tables from dbt
 - `prod_core`: Core tables from dbt
 - `prod_mart`: Mart tables from dbt
-- `prod_imart`: Integration mart views from dbt
+- `prod_integration_mart`: Integration mart views from dbt
 - `seed`: dbt seeds (tab-delimited mappings)
 
 ### Data Quality
@@ -288,7 +288,7 @@ FINANCE_DIR_HOST=G:/USER/DATA/FINDNA  # Windows path with forward slashes
 FINANCE_DATA_DIR_CONTAINER=/app/data/finance
 
 # Export configuration
-FINANCE_HISTORY_EXPORT_TABLE=prod_imart.view_transactions
+FINANCE_HISTORY_EXPORT_TABLE=prod_integration_mart.view_transactions
 
 # Google Sheets (optional)
 GOOGLE_SA_JSON_PATH=/app/data/credentials/finance-sheets-writer-prod-sa.json

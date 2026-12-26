@@ -19,6 +19,45 @@ from src.datacontract_io.writers import RawParquetWriter
 from src.duckdb_utils import ensure_meta_schema, ingest_parquet_to_duckdb
 from src.utils import extract_table_name_from_dir, is_file_stable, md5_hash, qident, utc_now_str
 
+MARKETPLACE_SNAPSHOTS = {"wb_transactions", "ozon_transactions"}
+
+
+def validate_marketplace_snapshot(
+    con: duckdb.DuckDBPyConnection, table: str, incoming: pd.DataFrame
+) -> bool:
+    """Reject missing history and report whether an existing table needs replacement."""
+    if table not in MARKETPLACE_SNAPSHOTS:
+        raise ValueError("Unsupported marketplace")
+    if (
+        incoming.empty
+        or incoming[["transaction_dttm", "cash_flow_rub", "order_amt_rub"]].isna().any().any()
+    ):
+        raise ValueError("Incomplete marketplace snapshot")
+    if table == "ozon_transactions":
+        if incoming["operation_id"].isna().any():
+            raise ValueError("Missing Ozon operation ID")
+        key = "operation_id"
+    else:
+        key = """case
+            when op_id is not null then 'id:' || op_id
+            when receipt_url is not null then 'receipt:' || receipt_url
+            else 'wallet:' || concat_ws('|', transaction_dttm, type, order_amt_rub)
+            end"""
+    exists = con.execute(
+        "select 1 from information_schema.tables where table_schema='prod_raw' and table_name=?",
+        [table],
+    ).fetchone()
+    if not exists:
+        return False
+    target = f"prod_raw.{qident(table)}"
+    missing = con.execute(
+        f"""select {key}, order_item_num from {target}
+            except all select {key}, order_item_num from incoming limit 1"""
+    ).fetchone()
+    if missing:
+        raise ValueError(f"Partial snapshot for {table} would remove existing history")
+    return True
+
 
 def _safe_rollback(con: duckdb.DuckDBPyConnection, log: Any) -> None:
     """Attempt rollback, handling case where transaction was already aborted."""
@@ -73,6 +112,7 @@ class IngestionSourceConfig:
     leaf_label: str
     structure_hint: str
     leaf_options_factory: Callable[[Path], LeafIngestionOptions] | None = None
+    excluded_tables: frozenset[str] = frozenset()
 
 
 @dataclass
@@ -184,6 +224,11 @@ def _merge_and_ingest_pending_files(
 
     try:
         pctx.con.execute("begin;")
+        if table_nm in MARKETPLACE_SNAPSHOTS:
+            if len(merge_state.files) != 1:
+                raise ValueError("Supply one complete snapshot per marketplace")
+            if validate_marketplace_snapshot(pctx.con, table_nm, merged_df):
+                pctx.con.execute(f"delete from prod_raw.{qident(table_nm)}")
         if reuse_existing:
             pctx.log.info(
                 "Merged parquet cache hit for MD5=%s at %s; reusing existing file",
@@ -367,7 +412,7 @@ def _should_drop_table_for_fresh_load(
     """
     table_nm = contract.target_table.name
 
-    if table_nm in seen_tables:
+    if table_nm in seen_tables or table_nm in MARKETPLACE_SNAPSHOTS:
         return False
 
     file_pattern = contract.metadata.get("file_pattern", "*.csv")
@@ -579,6 +624,8 @@ def _process_table_files(
         )
 
     if leaf_options.merge_pending and merge_state.files:
+        if contract.dataset in MARKETPLACE_SNAPSHOTS and errors:
+            return ingested, skipped, unsupported, errors
         success, _ = _merge_and_ingest_pending_files(pctx, contract, merge_state, source_name)
         if success:
             ingested += len(merge_state.files)
@@ -644,6 +691,10 @@ def run_ingestion(
 
         for leaf_dir in leaf_dirs:
             table_nm = extract_table_name_from_dir(leaf_dir, root_path)
+            if table_nm in config.excluded_tables:
+                log.warning("Skipping %s outside the %s input scope", leaf_dir, config.name)
+                skipped += 1
+                continue
 
             contract_path = _validate_contract_for_table(
                 table_nm,

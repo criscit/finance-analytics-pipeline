@@ -17,6 +17,26 @@ class TestDBTTransformAsset:
 
     @patch("src.duckdb_utils.get_recently_ingested_tables")
     @patch("orchestration.assets_transform_dbt.subprocess.run")
+    def test_marketplace_only(self, mock_run: Any, mock_get_tables: Any) -> None:
+        """Forward both marketplace selectors after a full snapshot load."""
+        from dagster import build_asset_context
+
+        mock_get_tables.return_value = {
+            "tables_to_process": [
+                {"table_nm": name, "selector_nm": f"run_{name}"}
+                for name in ("wb_transactions", "ozon_transactions")
+            ]
+        }
+        mock_run.return_value = MagicMock(returncode=0, stdout="", stderr="")
+        with build_asset_context() as context:
+            build_dbt_models(context)
+        assert [call.args[0][3] for call in mock_run.call_args_list[1:]] == [
+            "run_wb_transactions",
+            "run_ozon_transactions",
+        ]
+
+    @patch("src.duckdb_utils.get_recently_ingested_tables")
+    @patch("orchestration.assets_transform_dbt.subprocess.run")
     def test_dbt_build_models_success(self, mock_run: Any, mock_get_tables: Any) -> None:
         """Test successful dbt build."""
         from dagster import build_asset_context
@@ -24,11 +44,12 @@ class TestDBTTransformAsset:
         # Mock the get_recently_ingested_tables call
         mock_get_tables.return_value = {
             "tables_to_process": [
+                {"table_nm": "wb_transactions", "selector_nm": "run_wb_transactions"},
                 {
                     "source_system_nm": "test_bank",
                     "table_nm": "test_table",
                     "selector_nm": "run_test_table",
-                }
+                },
             ]
         }
 
@@ -39,7 +60,7 @@ class TestDBTTransformAsset:
         result = build_dbt_models(context)
 
         # Verify subprocess.run was called at least twice (deps and build)
-        assert mock_run.call_count >= SUBPROCESS_CALLS_2
+        assert mock_run.call_count == SUBPROCESS_CALLS_2 + 1
 
         # Check return value structure matches actual implementation
         assert "build_results" in result.value  # type: ignore[attr-defined]

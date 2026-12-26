@@ -2,6 +2,30 @@
 # Centralized selectors for clean orchestration
 
 selectors:
+  - name: run_ozon_transactions
+    definition:
+      union:
+        - method: source
+          value: ozon.transactions
+          children: true
+        - method: resource_type
+          value: seed
+        - exclude:
+          - method: config.schema
+            value: integration_mart
+
+  - name: run_wb_transactions
+    definition:
+      union:
+        - method: source
+          value: wb.transactions
+          children: true
+        - method: resource_type
+          value: seed
+        - exclude:
+          - method: config.schema
+            value: integration_mart
+
   # Bank sources
   - name: run_t_bank_transactions
     definition:
@@ -14,7 +38,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bakai_transactions
     definition:
@@ -27,7 +51,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   # Telegram sources
   - name: run_telegram_assets
@@ -44,7 +68,7 @@ selectors:
             children: true
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_telegram_earn
     definition:
@@ -60,7 +84,7 @@ selectors:
             children: true
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_telegram_general_transactions
     definition:
@@ -73,7 +97,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_telegram_p2p_trades
     definition:
@@ -86,7 +110,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   # Binance sources
   - name: run_binance_assets
@@ -103,7 +127,7 @@ selectors:
             children: true
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_binance_convert_trades
     definition:
@@ -116,7 +140,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_binance_fiat_orders
     definition:
@@ -129,7 +153,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_binance_fiat_payments
     definition:
@@ -142,7 +166,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_binance_p2p_trades
     definition:
@@ -155,7 +179,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_binance_spot_orders
     definition:
@@ -168,7 +192,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   # Bybit sources
   - name: run_bybit_assets
@@ -185,7 +209,7 @@ selectors:
             children: true
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_convert_trades
     definition:
@@ -198,7 +222,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_deposits
     definition:
@@ -211,7 +235,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_earn
     definition:
@@ -230,7 +254,7 @@ selectors:
             children: true
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_earn_yield
     definition:
@@ -249,7 +273,7 @@ selectors:
             children: true
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_internal_transfers
     definition:
@@ -262,7 +286,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_p2p_trades
     definition:
@@ -275,7 +299,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_spot_orders
     definition:
@@ -288,7 +312,7 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart
 
   - name: run_bybit_withdrawals
     definition:
@@ -301,4 +325,4 @@ selectors:
             value: seed
         - exclude:
           - method: config.schema
-            value: imart
+            value: integration_mart

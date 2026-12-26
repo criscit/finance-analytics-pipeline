@@ -47,7 +47,7 @@ class TestGoogleSheetsUtilities:
                 config["google_sa_json_path"]
                 == "/app/credentials/finance-sheets-writer-prod-sa.json"
             )
-            assert config["export_finance_table"] == "prod_imart.view_transactions"
+            assert config["export_finance_table"] == "prod_integration_mart.view_transactions"
             assert config["duckdb_path"] == "/app/data/warehouse/analytics.duckdb"
 
 
@@ -71,4 +71,4 @@ class TestGoogleSheetsExportAsset:
         with pytest.raises(
             ValueError, match="FINANCE_GOOGLE_SPREADSHEET_ID environment variable is required"
         ):
-            export_to_google_sheets()
+            export_to_google_sheets(None)

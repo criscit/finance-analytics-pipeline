@@ -183,12 +183,12 @@ columns:
             # Create test database with data
             db_path = temp_path / "test.duckdb"
             with duckdb.connect(str(db_path)) as con:
-                con.execute("CREATE SCHEMA IF NOT EXISTS prod_imart")
+                con.execute("CREATE SCHEMA IF NOT EXISTS prod_integration_mart")
                 con.execute(
-                    "CREATE TABLE prod_imart.view_transactions (id INTEGER, name VARCHAR, amount DECIMAL)"
+                    "CREATE TABLE prod_integration_mart.view_transactions (id INTEGER, name VARCHAR, amount DECIMAL)"
                 )
                 con.execute(
-                    "INSERT INTO prod_imart.view_transactions VALUES (1, 'test1', 100.50), (2, 'test2', 200.75)"
+                    "INSERT INTO prod_integration_mart.view_transactions VALUES (1, 'test1', 100.50), (2, 'test2', 200.75)"
                 )
 
             export_dir = temp_path / "finance" / "Archive" / "Bank" / "Exports"
@@ -200,7 +200,7 @@ columns:
                 patch("orchestration.assets_export_csv.RESULTS_DIR", results_dir),
                 patch(
                     "orchestration.assets_export_csv.FINANCE_HISTORY_EXPORT_TABLE",
-                    "prod_imart.view_transactions",
+                    "prod_integration_mart.view_transactions",
                 ),
             ):
                 # Test export
@@ -224,7 +224,7 @@ columns:
 
                 manifest = json.load(f)
 
-            assert manifest["table"] == "prod_imart.view_transactions"
+            assert manifest["table"] == "prod_integration_mart.view_transactions"
             assert manifest["row_count"] == TEST_DATA_ROWS_2
             assert "md5" in manifest
             assert "created_at_utc" in manifest

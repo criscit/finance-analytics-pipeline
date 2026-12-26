@@ -130,20 +130,7 @@ def prepare_data_for_sheets(rows: list[tuple[Any, ...]], cols: list[str]) -> lis
 
 def get_ordered_columns_for_sheets() -> list[str]:
     """Get the ordered column names for Google Sheets transactions export."""
-    return [
-        "Date",
-        "Platform Name",
-        "Category",
-        "Description",
-        "Amount, Currency",
-        "Currency",
-        "Amount, RUB",
-        "Amount, USD",
-        "Executed Rate, RUB",
-        "Executed Rate, USD",
-        "Close Rate, RUB",
-        "Close Rate, USD",
-    ]
+    return list(get_duckdb_to_sheets_column_mapping().values())
 
 
 def get_duckdb_to_sheets_column_mapping() -> dict[str, str]:
@@ -156,6 +143,7 @@ def get_duckdb_to_sheets_column_mapping() -> dict[str, str]:
         "transacted_at": "DateTime",
         "platform_name": "Platform Name",
         "category": "Category",
+        "subcategory": "SubCategory",
         "description": "Description",
         "amount_currency": "Amount, Currency",
         "currency": "Currency",

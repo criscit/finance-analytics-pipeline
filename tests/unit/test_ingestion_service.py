@@ -75,6 +75,53 @@ def _patch_raw_parquet_paths(monkeypatch: pytest.MonkeyPatch, raw_cache_dir: Pat
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("platform", ["wb", "ozon"])
+def test_marketplace_snapshot_replacement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str
+) -> None:
+    """A corrected receipt replaces its lines, while a partial snapshot rolls back."""
+    _patch_raw_parquet_paths(monkeypatch, tmp_path / "cache")
+    pctx, con = _processing_context(tmp_path / "warehouse.duckdb", tmp_path)
+    name = f"{platform}_transactions"
+    contract = DataContract.from_yaml(f"data/contracts/{name}.yaml")
+    folder = tmp_path / "transactions"
+    folder.mkdir()
+    path = folder / f"{platform}_example.csv"
+    rows = [
+        {
+            "transaction_dttm": "2026-03-02 18:29:00",
+            "order_item_num": str(i),
+            "item": f"product {i}",
+            "order_amt_rub": "-20",
+            "cash_flow_rub": "-10",
+            "item_amt_rub": "10",
+            "receipt_url": "receipt",
+            "operation_id": "id",
+            "type": "Оплата",
+        }
+        for i in (1, 2)
+    ]
+
+    def load() -> tuple[int, int, int, int]:
+        pd.DataFrame(rows, columns=contract.expected_columns()).to_csv(path, index=False)
+        return _process_table_files(
+            pctx, contract, folder, platform, LeafIngestionOptions(merge_pending=True)
+        )
+
+    with con:
+        assert load() == (1, 0, 0, 0)
+        assert load() == (0, 1, 0, 0)
+        rows[0]["item"] = "corrected"
+        assert load() == (1, 0, 0, 0)
+        rows.pop()
+        assert load() == (0, 0, 0, 1)
+        assert con.execute(
+            f"select item from prod_raw.{name} order by order_item_num"
+        ).fetchall() == [("corrected",), ("product 2",)]
+        assert con.execute("select count(*) from prod_meta.ingest_ledger").fetchone() == (2,)
+
+
+@pytest.mark.unit
 def test_prepare_file_ingestion_skips_when_md5_is_recorded(tmp_path: Path) -> None:
     finance_root = tmp_path / "finance"
     source_dir = finance_root / "bank" / "transactions"

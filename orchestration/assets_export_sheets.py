@@ -18,7 +18,7 @@ def load_runtime_config() -> dict[str, Any]:
             "GOOGLE_SA_JSON_PATH", "/app/credentials/finance-sheets-writer-prod-sa.json"
         ),
         "export_finance_table": os.getenv(
-            "FINANCE_HISTORY_EXPORT_TABLE", "prod_imart.view_transactions"
+            "FINANCE_HISTORY_EXPORT_TABLE", "prod_integration_mart.view_transactions"
         ),
         "duckdb_path": os.getenv("DUCKDB_PATH", "/app/data/warehouse/analytics.duckdb"),
         "google_table_name": os.getenv("FINANCE_HISTORY_GOOGLE_TABLE_NAME", "Spendings Log"),

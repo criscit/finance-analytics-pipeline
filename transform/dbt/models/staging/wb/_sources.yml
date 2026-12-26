@@ -1,0 +1,7 @@
+version: 2
+sources:
+  - name: wb
+    schema: prod_raw
+    tables:
+      - name: transactions
+        identifier: wb_transactions

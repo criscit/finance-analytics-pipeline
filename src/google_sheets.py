@@ -122,15 +122,18 @@ class GoogleSheetsTableManager:
                                 "sheetId": sheet_id,
                                 "startRowIndex": 0,
                                 "startColumnIndex": 0,
-                                "endColumnIndex": 12,
+                                "endColumnIndex": 13,
                             },
                             "columnProperties": [
                                 {
                                     "columnIndex": 0,
-                                    "columnName": "Date",
+                                    "columnName": "DateTime",
                                     "columnType": "DATE",
                                     "format": {
-                                        "numberFormat": {"type": "DATE", "pattern": "yyyy-mm-dd"}
+                                        "numberFormat": {
+                                            "type": "DATE_TIME",
+                                            "pattern": "yyyy-mm-dd hh:mm:ss",
+                                        }
                                     },
                                 },
                                 {
@@ -145,7 +148,9 @@ class GoogleSheetsTableManager:
                                                 {"userEnteredValue": "BakAi Bank"},
                                                 {"userEnteredValue": "Binance"},
                                                 {"userEnteredValue": "Bybit"},
-                                                {"userEnteredValue": "Telegram Wallet"},
+                                                {"userEnteredValue": "Telegram"},
+                                                {"userEnteredValue": "WB"},
+                                                {"userEnteredValue": "Ozon"},
                                             ],
                                         },
                                     },
@@ -153,20 +158,25 @@ class GoogleSheetsTableManager:
                                 {"columnIndex": 2, "columnName": "Category", "columnType": "TEXT"},
                                 {
                                     "columnIndex": 3,
-                                    "columnName": "Description",
+                                    "columnName": "SubCategory",
                                     "columnType": "TEXT",
                                 },
                                 {
                                     "columnIndex": 4,
+                                    "columnName": "Description",
+                                    "columnType": "TEXT",
+                                },
+                                {
+                                    "columnIndex": 5,
                                     "columnName": "Amount, Currency",
                                     "columnType": "DOUBLE",
                                     "format": {
                                         "numberFormat": {"type": "NUMBER", "pattern": "#,##0.00"}
                                     },
                                 },
-                                {"columnIndex": 5, "columnName": "Currency", "columnType": "TEXT"},
+                                {"columnIndex": 6, "columnName": "Currency", "columnType": "TEXT"},
                                 {
-                                    "columnIndex": 6,
+                                    "columnIndex": 7,
                                     "columnName": "Amount, RUB",
                                     "columnType": "DOUBLE",
                                     "format": {
@@ -174,7 +184,7 @@ class GoogleSheetsTableManager:
                                     },
                                 },
                                 {
-                                    "columnIndex": 7,
+                                    "columnIndex": 8,
                                     "columnName": "Amount, USD",
                                     "columnType": "DOUBLE",
                                     "format": {
@@ -182,7 +192,7 @@ class GoogleSheetsTableManager:
                                     },
                                 },
                                 {
-                                    "columnIndex": 8,
+                                    "columnIndex": 9,
                                     "columnName": "Executed Rate, RUB",
                                     "columnType": "DOUBLE",
                                     "format": {
@@ -193,7 +203,7 @@ class GoogleSheetsTableManager:
                                     },
                                 },
                                 {
-                                    "columnIndex": 9,
+                                    "columnIndex": 10,
                                     "columnName": "Executed Rate, USD",
                                     "columnType": "DOUBLE",
                                     "format": {
@@ -204,7 +214,7 @@ class GoogleSheetsTableManager:
                                     },
                                 },
                                 {
-                                    "columnIndex": 10,
+                                    "columnIndex": 11,
                                     "columnName": "Close Rate, RUB",
                                     "columnType": "DOUBLE",
                                     "format": {
@@ -215,7 +225,7 @@ class GoogleSheetsTableManager:
                                     },
                                 },
                                 {
-                                    "columnIndex": 11,
+                                    "columnIndex": 12,
                                     "columnName": "Close Rate, USD",
                                     "columnType": "DOUBLE",
                                     "format": {
@@ -291,7 +301,10 @@ class GoogleSheetsTableManager:
                                 },
                                 "cell": {
                                     "userEnteredFormat": {
-                                        "numberFormat": {"type": "DATE", "pattern": "yyyy-mm-dd"}
+                                        "numberFormat": {
+                                            "type": "DATE_TIME",
+                                            "pattern": "yyyy-mm-dd hh:mm:ss",
+                                        }
                                     }
                                 },
                                 "fields": "userEnteredFormat.numberFormat",
@@ -346,8 +359,8 @@ class GoogleSheetsTableManager:
             if not actual_sheet_name:
                 raise Exception(f"Could not find sheet with ID {sheet_id}")
 
-            # Read all data from the sheet (12 columns: A-L)
-            range_name = f"{actual_sheet_name}!A:L"
+            # Read all data from the sheet (13 columns: A-M)
+            range_name = f"{actual_sheet_name}!A:M"
             result = (
                 self.sheets_service.spreadsheets()
                 .values()
@@ -364,7 +377,7 @@ class GoogleSheetsTableManager:
 
         except Exception as e:
             logger.error("Error reading existing data: {}", e)
-            return []
+            raise
 
     def append_rows(
         self, spreadsheet_id: str, sheet_name: str, table_name: str, sample_data: list[list[Any]]
@@ -413,8 +426,8 @@ class GoogleSheetsTableManager:
             for row_data in sample_data:
                 values.append(row_data)
 
-            # Use append to add data to the end of the table (12 columns: A-L)
-            range_name = f"{actual_sheet_name}!A:L"
+            # Use append to add data to the end of the table (13 columns: A-M)
+            range_name = f"{actual_sheet_name}!A:M"
 
             body = {"values": values}
 

@@ -14,9 +14,11 @@ FINANCE_DATA_DIR = Path(os.getenv("FINANCE_DATA_DIR_CONTAINER", "/app/data/finan
 EXPORT_DIR = FINANCE_DATA_DIR / "Archive" / "Bank" / "Exports"
 RESULTS_DIR = FINANCE_DATA_DIR / "Results"
 FINANCE_HISTORY_EXPORT_TABLE = os.getenv(
-    "FINANCE_HISTORY_EXPORT_TABLE", "prod_imart.view_transactions"
+    "FINANCE_HISTORY_EXPORT_TABLE", "prod_integration_mart.view_transactions"
 )
-FINANCE_ASSETS_EXPORT_TABLE = os.getenv("FINANCE_ASSETS_EXPORT_TABLE", "prod_imart.view_assets")
+FINANCE_ASSETS_EXPORT_TABLE = os.getenv(
+    "FINANCE_ASSETS_EXPORT_TABLE", "prod_integration_mart.view_assets"
+)
 
 
 def _md5(path: Path) -> str:

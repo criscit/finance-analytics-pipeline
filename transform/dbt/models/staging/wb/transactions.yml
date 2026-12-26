@@ -1,0 +1,24 @@
+version: 2
+models:
+  - name: stg_load_wb_transactions
+    columns:
+      - name: __load_key
+        data_tests: [not_null, unique]
+      - name: transacted_at
+        data_tests: [not_null]
+      - name: order_amt_rub
+        data_tests: [not_null]
+      - name: cash_flow_rub
+        data_tests: [not_null]
+  - name: core_load_wb_transactions
+    columns:
+      - name: transaction_bk
+        data_tests: [not_null, unique]
+      - name: operation_bk
+        data_tests: [not_null]
+  - name: mart_load_wb_transactions
+    columns:
+      - name: transaction_bk
+        data_tests: [not_null, unique]
+      - name: operation_bk
+        data_tests: [not_null]

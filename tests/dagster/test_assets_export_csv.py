@@ -48,16 +48,26 @@ class TestCSVExportAsset:
             # Create a test database with sample data
             db_file = temp_path / "test.duckdb"
             with duckdb.connect(str(db_file)) as con:
-                con.execute("CREATE TABLE test_table (id INTEGER, name VARCHAR)")
-                con.execute("INSERT INTO test_table VALUES (1, 'test1'), (2, 'test2')")
+                con.execute("CREATE SCHEMA prod_integration_mart")
+                con.execute(
+                    "CREATE TABLE prod_integration_mart.view_transactions "
+                    "(transacted_at TIMESTAMP, description VARCHAR)"
+                )
+                con.execute(
+                    "INSERT INTO prod_integration_mart.view_transactions VALUES "
+                    "('2026-03-04', 'refund'), ('2026-03-02', 'purchase')"
+                )
 
             with (
                 patch("orchestration.assets_export_csv.DUCKDB_PATH", str(db_file)),
                 patch("orchestration.assets_export_csv.EXPORT_DIR", export_dir),
                 patch("orchestration.assets_export_csv.RESULTS_DIR", results_dir),
-                patch("orchestration.assets_export_csv.FINANCE_HISTORY_EXPORT_TABLE", "test_table"),
+                patch(
+                    "orchestration.assets_export_csv.FINANCE_HISTORY_EXPORT_TABLE",
+                    "prod_integration_mart.view_transactions",
+                ),
             ):
-                result = export_csv_snapshot()
+                result = export_csv_snapshot(None)
 
                 # Check return value
                 assert result.value["rows"] == TEST_DATA_ROWS_2  # type: ignore[attr-defined]
@@ -73,7 +83,7 @@ class TestCSVExportAsset:
             # Create empty table
             db_file = temp_path / "empty.duckdb"
             with duckdb.connect(str(db_file)) as con:
-                con.execute("CREATE TABLE empty_table (id INTEGER)")
+                con.execute("CREATE TABLE empty_table (transacted_at TIMESTAMP)")
 
             with (
                 patch("orchestration.assets_export_csv.DUCKDB_PATH", str(db_file)),
@@ -83,7 +93,7 @@ class TestCSVExportAsset:
                     "orchestration.assets_export_csv.FINANCE_HISTORY_EXPORT_TABLE", "empty_table"
                 ),
             ):
-                result = export_csv_snapshot()
+                result = export_csv_snapshot(None)
 
                 # Check return value for empty table
                 assert result.value["rows"] == 0  # type: ignore[attr-defined]
@@ -106,4 +116,4 @@ class TestCSVExportAsset:
                 ),
                 pytest.raises(duckdb.CatalogException),  # DuckDB will raise an error
             ):
-                export_csv_snapshot()
+                export_csv_snapshot(None)

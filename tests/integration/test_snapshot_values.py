@@ -8,7 +8,7 @@ from decimal import Decimal, InvalidOperation
 from .conftest import ExportArtifacts
 
 MD5_HASH_LENGTH = 32
-EXPECTED_TABLE = "prod_imart.t_bank_transactions"
+EXPECTED_TABLE = "prod_integration_mart.t_bank_transactions"
 
 
 def _to_decimal(value: str) -> Decimal:
