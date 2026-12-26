@@ -8,7 +8,11 @@ RUNBOOK.md
 docs/
 
 # Data and credentials
+.env
+.env.*
+data/browser_profile/
 data/warehouse/
+data/dagster_home/*.sock
 data/exports/
 credentials/
 *.duckdb

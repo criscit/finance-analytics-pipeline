@@ -10,9 +10,11 @@ from .assets_quality_ge import (
     run_ge_mart_checkpoints,
     run_ge_raw_checkpoints,
 )
+from .assets_scrape import scrape_marketplaces
 from .assets_transform_dbt import build_dbt_models, build_imart_models
 
 all_assets = [
+    scrape_marketplaces,
     ingest_bank,
     ingest_crypto,
     ingest_marketplace,
@@ -78,8 +80,9 @@ maintenance_pipeline = define_asset_job(
 # -------------------------
 monthly_job = define_asset_job(
     name="monthly_full_pipeline",
-    description="Complete monthly pipeline: build (stg/core/mart) → export (imart + data) → maintenance",
+    description="Scrape WB and Ozon → ingest → build → export → maintenance",
     selection=AssetSelection.assets(
+        scrape_marketplaces,
         ingest_bank,
         ingest_crypto,
         ingest_marketplace,

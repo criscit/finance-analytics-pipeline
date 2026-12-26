@@ -1,621 +1,307 @@
 # Finance Analytics Pipeline
 
-> A production-grade, local-first data pipeline for personal finance analytics built with modern data engineering best practices.
+## Which sources do I update this month?
 
-[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
-[![Poetry](https://img.shields.io/badge/dependency%20management-poetry-blue)](https://python-poetry.org/)
-[![Code style: black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
-[![Ruff](https://img.shields.io/badge/linter-ruff-red)](https://github.com/astral-sh/ruff)
-[![Type checked: mypy](https://img.shields.io/badge/type%20checked-mypy-blue)](https://mypy-lang.org/)
+**Banks only** — collect T-Bank and Bakai statements for accounts with activity.
+**Crypto** — check Telegram Wallet, Bybit and Binance separately.
+**WB and Ozon** — the monthly job collects both before crypto ingestion.
+Set up the [desktop connection](#monthly-marketplace-collection) once.
+Manual collection is still available via `make scrape`.
 
-## Overview
+Open **`<FINANCE_DIR_HOST>/To Parse/`**. Each row gives the source folder.
+Put each export in the named subfolder inside it.
 
-A fully local, lake-less data pipeline designed for personal finance analytics that combines enterprise-grade tooling with the simplicity of a single-file database. Built for reliability, maintainability, and ease of operation.
+| Source folder | For transaction history, add only activity since the last export | For current balances, refresh each position you track |
+|---|---|---|
+| `Bank/T-Bank/` | Statement CSV → `transactions/` | No balance input |
+| `Bank/Bakai/` | Statement XLSX → `transactions/` | No balance input |
+| `Crypto/Telegram/` | Wallet history → `general_transactions/`. Add `p2p_trades/` for P2P deals. | `assets/` and, if used, `earn/` |
+| `Crypto/Bybit/` | Check `deposits/`, `withdrawals/`, `spot_orders/`, `convert_trades/`, `p2p_trades/` and interest in `earn_yield/`. | `assets/` and, if used, `earn/` |
+| `Crypto/Binance/` | Check `spot_orders/`, `convert_trades/`, `p2p_trades/`, `fiat_orders/` and `fiat_payments/`. | `assets/` |
 
-### Key Features
+For example, Telegram Wallet history goes in
+`To Parse/Crypto/Telegram/general_transactions/`. If you only updated Telegram
+balances, you only need the snapshot files. A platform can still hold assets
+even if you made no trades this month.
 
-- **Contract-Driven Ingestion**: YAML-based data contracts ensure schema validation before ingestion
-- **Medallion Architecture**: Three-layer dbt transformation (Staging → Core → Marts)
-- **Data Quality Gates**: Automated Great Expectations checkpoints at ingestion and mart layers
-- **Idempotent Operations**: MD5-based deduplication prevents duplicate processing
-- **Incremental Exports**: High-watermark tracking for efficient Google Sheets updates
-- **Dockerized Pipeline**: Bind-mounted volumes for hot-reload development
-- **Comprehensive Testing**: Unit, integration, Dagster, and E2E test suites
+Check the latest `transacted_at` for each `platform_name` in
+`Results/transactions.csv` against your account history. Cover any missed months.
+Check each activity type separately because a recent deposit does not prove that
+the trade history is complete. See [statement formats](#transaction-history),
+[balance formats](#current-balances) and [excluded inputs](#inputs-outside-the-two-reports).
 
-## Technology Stack
+## Monthly marketplace collection
 
-| Layer | Technology | Purpose |
-|-------|-----------|---------|
-| **Orchestration** | Dagster | Asset-based orchestration with dependency management |
-| **Data Warehouse** | DuckDB | Single-file OLAP database with ACID guarantees |
-| **Transformation** | dbt-duckdb | SQL-based transformations with testing & documentation |
-| **Data Quality** | Great Expectations | Automated validation checkpoints |
-| **Dependency Mgmt** | Poetry | Python dependency and virtual environment management |
-| **Containerization** | Docker | Isolated runtime with bind-mount hot-reload |
+After the one-time setup below, run **`make monthly`** from the project root.
+It starts a one-off Docker worker and runs the full job, including CSV and
+Google Sheets exports and archiving. No separate `make scrape` or `make up` is needed.
 
-## Architecture
+On the Linux desktop, run `make fetch-install` and `make install-marketplace-socket`
+from the project root. Repeat the socket installation if the project or Poetry
+environment moves. The systemd user socket lives in the existing Dagster home
+mount. It starts the collector on demand in the signed-in desktop session.
+Keep Google Drive mounted and Chrome available. WB requires a visible session.
+Resolve any authentication prompts in Chrome. The host job times out after 45 minutes.
 
-### Pipeline Flow
+`monthly_full_pipeline` starts with `scrape_marketplaces` (WB then Ozon),
+followed by `ingest_crypto`, `ingest_marketplace` and `ingest_bank`.
+Only the two CSVs returned by this run are staged from `Scraped/Marketplace/`
+to `To Parse/Marketplace/` after both pass validation. Existing verified WB Club
+wallet splits are retained for the same receipt, date and full price.
+A failed scrape stops the run before ingestion. Check
+`systemctl --user status finance-marketplace.socket` and
+`journalctl --user -u 'finance-marketplace@*'`. The standalone build reads
+existing files without starting a browser.
 
-```mermaid
-graph LR
-    A[Raw CSV/XLSX Files] -->|Ingestion Service| B[DuckDB Raw Layer]
-    B -->|Great Expectations| C{Quality Checks}
-    C -->|Pass| D[dbt: Staging Layer]
-    D --> E[dbt: Core Layer]
-    E --> F[dbt: Marts Layer]
-    F -->|Great Expectations| G{Quality Checks}
-    G -->|Pass| H[Integration Marts]
-    H --> I[CSV Export]
-    H --> J[Google Sheets Export]
-```
+## Scrape Ozon and WB
 
-### Data Layering Strategy
+Run on the host from the repository root. Install dependencies once with
+`make fetch-install`. The first run starts Chrome with the persistent profile
+`data/browser_profile`. Sign in there if needed. Later runs reuse Chrome on
+`127.0.0.1:9224`. WB requires visible Chrome. Any run that includes WB rejects
+`--headless` before opening the browser. For a hidden Ozon run, close the
+marketplace browser and run `poetry run python -m scripts.fetch --sources ozon --headless`.
 
-```
-prod_raw/          # Text-only ingested data with load metadata
-  ├── bakai_transactions
-  ├── bybit_spot_orders
-  └── telegram_p2p_trades
+| Command | CSV under `<FINANCE_DIR_HOST>/Scraped/Marketplace/` |
+|---|---|
+| `make scrape-wb` | `WB/transactions/wb_YYYYMMDD_HHMMSS.csv` |
+| `make scrape-ozon` | `Ozon/transactions/ozon_YYYYMMDD_HHMMSS.csv` |
+| `make scrape` | Both files in one browser session |
 
-prod_stg/          # Cleaned & typed data (column mappings applied)
-  ├── stg_load_bakai_transactions
-  ├── stg_load_bybit_spot_orders
-  └── stg_load_telegram_p2p_trades
+Check for a `Saved ->` line per source. A missing file returns a nonzero exit code.
+The WB collector assumes 2026 for dates without a year and skips earlier years.
+Both `make fetch` and `make fetch-only` are aliases for `make scrape`.
+None of these commands starts Dagster. Download T-Bank statements manually.
 
-prod_core/         # Business logic & standardization
-  ├── core_load_bakai_transactions
-  ├── core_load_bybit_spot_orders
-  └── core_load_telegram_p2p_trades
+### Reading the WB and Ozon CSVs
 
-prod_mart/         # Aggregated analytics tables
-  ├── mart_load_bakai_transactions
-  ├── mart_load_bybit_spot_orders
-  └── mart_load_telegram_p2p_trades
+Use one v2 snapshot per marketplace. Run `make scrape-wb` or `make scrape-ozon`
+if the CSV lacks `cash_flow_rub`. Earlier Ozon files also omitted refunds.
 
-prod_imart/        # Cross-source unified views
-  └── imart_bind_transactions  # All transactions unified
-```
+- Purchases have one row per available receipt line. A payment without item
+  details has one row. On WB, `item_amt_rub` already includes the quantity.
+  WB's `op_id` can be empty for direct payments. On Ozon, `operation_id` and
+  `order_item_num` together identify a row.
+- A refund keeps its own date and positive amount. The original purchase stays
+  intact. A refund amount alone cannot identify which product was returned.
+  WB credits do not reuse purchase receipts.
+- Sum `cash_flow_rub` for cash movement. The signed `order_amt_rub` repeats
+  on every item. If the prices add up to the debit, each item carries its
+  share. Otherwise the first row carries the entire debit and the others
+  carry zero. Failed attempts count as zero. Exclude top-ups when calculating
+  spending on purchases.
 
-### Directory Structure
+### Optional Ozon Bank PIN on Linux
 
-```
-finance-analytics-pipeline/
-├── orchestration/
-│   └── dagster_project/          # Dagster assets, jobs, schedules
-│       ├── assets_ingest.py      # Ingestion orchestration
-│       ├── assets_transform.py   # dbt orchestration
-│       ├── assets_quality.py     # GX checkpoint orchestration
-│       └── assets_export_*.py    # Export orchestration
-│
-├── transform/dbt/
-│   ├── models/
-│   │   ├── staging/              # Raw → Typed transformations
-│   │   ├── core/                 # Business logic layer
-│   │   ├── marts/                # Analytics aggregations
-│   │   └── integration_marts/    # Cross-source views
-│   ├── macros/                   # Reusable dbt macros
-│   ├── seeds/                    # Column mappings & reference data
-│   └── profiles/                 # dbt connection config
-│
-├── src/
-│   ├── ingestion/
-│   │   ├── service.py            # Contract-driven ingestion engine
-│   │   └── contracts.py          # YAML contract parser
-│   ├── export/
-│   │   ├── csv_exporter.py       # Snapshot CSV exporter
-│   │   └── sheets_exporter.py    # Incremental Google Sheets exporter
-│   ├── duckdb_utils.py           # DuckDB helper functions
-│   └── utils.py                  # General utilities
-│
-├── data/
-│   ├── contracts/                # YAML data contracts (schema definitions)
-│   ├── raw/                      # Parquet ingestion cache
-│   ├── warehouse/                # DuckDB database file (analytics.duckdb)
-│   └── quality/gx/               # Great Expectations configuration
-│
-├── tests/
-│   ├── unit/                     # Fast isolated tests
-│   ├── integration/              # DuckDB + dbt integration tests
-│   ├── dagster/                  # Dagster asset tests
-│   └── e2e/                      # Full pipeline validation
-│
-├── docker-compose.yml            # Docker orchestration
-├── Dockerfile                    # Python 3.11 + Poetry container
-├── pyproject.toml                # Poetry dependencies & tool config
-├── Makefile                      # Development workflow shortcuts
-└── .env                          # Environment configuration (gitignored)
-```
-
-## Quick Start
-
-### Prerequisites
-
-- **Docker Desktop**: With file sharing enabled for your data drive
-- **Poetry** (optional for local dev): `curl -sSL https://install.python-poetry.org | python3 -`
-- **Google Cloud Service Account** (optional for Sheets export): JSON key file with Sheets API access
-
-### Initial Setup
-
-1. **Clone and install dependencies:**
-   ```bash
-   git clone <repository-url>
-   cd finance-analytics-pipeline
-   poetry install
-   ```
-
-2. **Configure environment:**
-   ```bash
-   cp env.example .env
-   # Edit .env with your paths and credentials
-   ```
-
-   Key variables:
-   ```bash
-   FINANCE_DIR_HOST=G:/USER/DATA/FINDNA           # Windows path with forward slashes
-   DUCKDB_PATH=/app/data/warehouse/analytics.duckdb
-   FINANCE_HISTORY_EXPORT_TABLE=prod_imart.view_transactions
-   ```
-
-3. **Set up Google Sheets integration (optional):**
-   - Create service account in GCP Console
-   - Download JSON key to `credentials/finance-sheets-writer-prod-sa.json`
-   - Share target spreadsheet with service account email
-   - Update `.env` with spreadsheet ID and sheet name
-
-4. **Start the pipeline:**
-   ```bash
-   docker compose up --build -d
-   ```
-
-5. **Access Dagster UI:**
-   - Navigate to http://localhost:3000
-   - View assets, schedules, and run history
-   - Materialize assets manually or wait for scheduled runs
-
-## Development Workflow
-
-### Local Development Commands
+Set `OZON_PIN_BACKEND=keyring` in the project `.env`. Store or replace the PIN
+at the hidden prompt using the desktop Secret Service keyring.
 
 ```bash
-# Setup (first time)
-make setup                  # Install deps + pre-commit hooks
-
-# Code Quality
-make lint                   # Run ruff + black + mypy
-make fmt                    # Auto-format code
-
-# Testing
-make test                   # Run all tests
-make test-unit              # Fast unit tests only
-make test-integration       # Integration tests with DuckDB
-make test-dagster           # Dagster asset tests
-make test-e2e               # End-to-end pipeline validation
-
-# dbt Development
-make dbt-build              # Build all dbt models
-make dbt-test               # Run dbt tests
-make dbt-lint               # Lint dbt SQL files
-
-# Docker Operations
-make up                     # Start Dagster + worker
-make down                   # Stop services
+/usr/bin/keyring -b keyring.backends.SecretService.Keyring set finance-analytics-pipeline ozon-bank-login
 ```
 
-### Hot-Reload Development
+The default marketplace profile attempts PIN entry once per run on the Ozon Bank
+login form. Complete SMS verification yourself. If the PIN prompt remains, check
+the account before restarting. Clear `OZON_PIN_BACKEND` to disable autofill.
 
-The project uses **bind mounts** for hot-reload development:
+## Monthly run
 
-✅ **No rebuild needed** for:
-- Python code changes in `src/`, `orchestration/`
-- dbt model changes in `transform/dbt/models/`
-- Data contracts in `data/contracts/`
+1. Open `.env` in the repository root and find `FINANCE_DIR_HOST`. This is the finance
+   folder on your computer. Resolve relative paths from the repository root.
+   [First setup](#first-setup) covers Docker and Google Sheets.
+2. Collect the exports listed above for the sources you want to update. On an existing warehouse,
+   you can leave unchanged sources alone. Finish copying or syncing before the run.
+3. [Run the build](#run-the-pipeline) and check the ingestion counts. Choose CSV only,
+   CSV plus Sheets, or the full monthly job with archiving.
+4. Open `Results/transactions.csv` or `Results/assets.csv` under the same finance folder.
+   Check the platform, dates and amounts before running separate maintenance.
 
-⚠️ **Restart required** (no rebuild) for:
-- Environment variable updates in `.env`
+**Example — update T-Bank spending.** If `FINANCE_DIR_HOST=/home/me/Finance`,
+save the original semicolon-separated statement as
+`/home/me/Finance/To Parse/Bank/T-Bank/transactions/2026-11.csv`.
+Run `build_finance_data_pipeline`, then `export_pipeline` for CSV and Sheets.
+Check the T Bank rows in `/home/me/Finance/Results/transactions.csv`.
+
+## Transaction history
+
+Use the original export with its header and column order intact. CSV files use UTF-8.
+Click an export name for its exact column positions and parsing rules. A matching
+filename alone does not guarantee that the contents will parse.
+
+| Export to download | Destination under `To Parse/` | File pattern | Separator |
+|---|---|---|---|
+| [Bakai transactions](data/contracts/bakai_transactions.yaml) | `Bank/Bakai/transactions/` | `*.xlsx` | Excel |
+| [Binance convert trades](data/contracts/binance_convert_trades.yaml) | `Crypto/Binance/convert_trades/` | `*.csv` | Comma |
+| [Binance fiat orders](data/contracts/binance_fiat_orders.yaml) | `Crypto/Binance/fiat_orders/` | `*.csv` | Comma |
+| [Binance fiat payments](data/contracts/binance_fiat_payments.yaml) | `Crypto/Binance/fiat_payments/` | `*.csv` | Comma |
+| [Binance P2P trades](data/contracts/binance_p2p_trades.yaml) | `Crypto/Binance/p2p_trades/` | `*.csv` | Comma |
+| [Binance spot orders](data/contracts/binance_spot_orders.yaml) | `Crypto/Binance/spot_orders/` | `*.csv` | Comma |
+| [Bybit convert trades](data/contracts/bybit_convert_trades.yaml) | `Crypto/Bybit/convert_trades/` | `*.csv` | Comma |
+| [Bybit deposits](data/contracts/bybit_deposits.yaml) | `Crypto/Bybit/deposits/` | `*.csv` | Comma |
+| [Bybit Earn yield history](data/contracts/bybit_earn_yield.yaml) | `Crypto/Bybit/earn_yield/` | `*.csv` | Comma |
+| [Bybit P2P trades](data/contracts/bybit_p2p_trades.yaml) | `Crypto/Bybit/p2p_trades/` | `*.csv` | Semicolon |
+| [Bybit spot orders](data/contracts/bybit_spot_orders.yaml) | `Crypto/Bybit/spot_orders/` | `*.csv` | Comma |
+| [Bybit withdrawals](data/contracts/bybit_withdrawals.yaml) | `Crypto/Bybit/withdrawals/` | `*.csv` | Comma |
+| [T-Bank transactions](data/contracts/t_bank_transactions.yaml) | `Bank/T-Bank/transactions/` | `*.csv` | Semicolon |
+| [Telegram general transactions](data/contracts/telegram_general_transactions.yaml) | `Crypto/Telegram/general_transactions/` | `*.csv` | Semicolon |
+| [Telegram P2P trades](data/contracts/telegram_p2p_trades.yaml) | `Crypto/Telegram/p2p_trades/` | `*.csv` | Comma |
+
+- **Bakai** — keep the full workbook. The reader skips 16 rows before the header
+  and removes six footer rows after cleaning. The first worksheet's `B7` cell
+  supplies the account currency (KGS or USD). Keep this cell intact even if
+  you rename the file. The loader rejects an unknown or missing currency.
+- **History files** — put each new period in its own file. Multiple pending files
+  in one folder are merged. Prefer non-overlapping periods. The ingestion ledger
+  checks file contents globally, so renaming an identical file will not reload it.
+- **Telegram P2P** — the archive step recognizes
+  `p2p-order-history_YYYY-MM-DD_YYYY-MM-DD.csv` and can delete shorter exports
+  with the same start date. Keep an independent copy if you need the originals.
+
+## Current balances
+
+Supply one complete snapshot per account type you want to refresh. If multiple files
+match in one folder, only the **last filename in alphabetical order** is selected.
+Use a consistent prefix and zero-padded dates, e.g. `assets_2026-11-30.csv` and
+`assets_2026-12-31.csv`. Modification time does not decide which file wins.
+
+| Export to download | Destination under `To Parse/` | File pattern | Separator |
+|---|---|---|---|
+| [Binance balances](data/contracts/binance_assets.yaml) | `Crypto/Binance/assets/` | `*.csv` | Comma |
+| [Bybit balances](data/contracts/bybit_assets.yaml) | `Crypto/Bybit/assets/` | `*.csv` | Comma |
+| [Bybit Earn positions](data/contracts/bybit_earn.yaml) | `Crypto/Bybit/earn/` | `*.csv` | Semicolon |
+| [Telegram balances](data/contracts/telegram_assets.yaml) | `Crypto/Telegram/assets/` | `*.csv` | Semicolon |
+| [Telegram Earn positions](data/contracts/telegram_earn.yaml) | `Crypto/Telegram/earn/` | `*.csv` | Semicolon |
+
+For Bybit, put the current Earn position in `earn/` and income events in
+`earn_yield/`. To refresh both reports, supply both exports. An unchanged platform
+can still show its previous balance in the combined report.
+
+## Inputs outside the two reports
+
+| Export to download | Destination under `To Parse/` | File pattern | Separator |
+|---|---|---|---|
+| [Bybit internal transfers](data/contracts/bybit_internal_transfers.yaml) | `Crypto/Bybit/internal_transfers/` | `*.csv` | Comma |
+
+- **Bybit internal transfers** have a [separate mart](transform/dbt/models/marts/bybit/mart_load_bybit_internal_transfers.sql).
+  Neither combined report includes them.
+- [Ozon](data/contracts/ozon_transactions.yaml) and [WB](data/contracts/wb_transactions.yaml)
+  use full snapshots. Put one complete v2 CSV per source in
+  `To Parse/Marketplace/WB/transactions/` or `To Parse/Marketplace/Ozon/transactions/`
+  and run `ingest_marketplace`. The selectors `run_wb_transactions` and
+  `run_ozon_transactions` rebuild staging, core and mart tables. Build
+  `imart_bind_transactions` after both marts pass. The unified export reads
+  `prod_integration_mart.view_transactions` for banks, crypto, WB and Ozon.
+  Marketplace rows use signed wallet amounts. Exclude internal transfers
+  and top-ups when calculating spending. Balances use
+  `prod_integration_mart.view_assets`.
+
+## Run the pipeline
+
+From the repository root, run `docker compose up -d`. Open
+[Dagster](http://localhost:3000) and check that another run is not writing to DuckDB.
+For a job, open **Jobs**, choose its name and launch it. For individual assets,
+select only the listed names in **Assets** and materialize them.
+
+| Goal | What to run, in order | Effect |
+|---|---|---|
+| Load new files and inspect the warehouse | `build_finance_data_pipeline` | Scans all three input trees, checks raw data, builds dbt models and checks marts. Leaves CSVs and Sheets unchanged. |
+| Update only the transactions CSV after the build | `build_imart_models` → `export_csv_snapshot` | Writes `Results/transactions.csv`. |
+| Update only the balances CSV after the build | `build_imart_models` → `export_assets_csv_snapshot` | Writes `Results/assets.csv`. |
+| Publish both CSVs and both Sheets after the build | `export_pipeline` | Rebuilds the combined views and publishes both reports. Requires Sheets access. |
+| Archive inputs after verification | `maintenance_pipeline` | Moves processed inputs into `Archive/` with the same folder structure. |
+| Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → both CSVs and Sheets → maintenance. |
+
+**Before running maintenance**, check the contents of every `assets/` and `earn/`
+folder. Maintenance moves all files there, including snapshots skipped by ingestion.
+The full monthly job includes this step. For a first run, use the separate jobs so
+you can inspect results before archiving.
+
+The [monthly schedule](orchestration/repo.py) is `0 6 1 * *` (06:00 UTC on the first
+day of each month). Check **Schedules** in Dagster for activation and the next tick.
+Keep the service running if you rely on the schedule.
+
+For a manual build from the terminal, the equivalent command is
 
 ```bash
-# Restart to pick up .env changes (no rebuild needed)
-docker compose restart
+docker compose exec -T etl-dagster-dbt-worker \
+  dagster job execute -m orchestration.repo -j build_finance_data_pipeline
 ```
 
-⚠️ **Rebuild required** for:
-- Dependency changes in `pyproject.toml`
-- Dockerfile modifications
-- docker-compose.yml changes
+Replace the job name with `export_pipeline` or `maintenance_pipeline` as needed.
+
+## Verify the update
+
+| Check | Where to look |
+|---|---|
+| Files recognized | In the Dagster run, inspect `ingest_crypto`, `ingest_marketplace` and `ingest_bank` for ingested, skipped, unsupported and error counts. |
+| Correct model ran | In `build_dbt_models`, look for the selector matching the contract, e.g. `run_t_bank_transactions`. |
+| CSV contents | Check the latest `transacted_at` per platform or compare current balances with the source snapshot. Each CSV is rewritten from the full view. |
+| Previous export | Both reports write timestamped CSVs and JSON manifests with row counts under `Archive/Bank/Exports/YYYYMMDD/`. |
+| Google Sheets | Transactions append only rows newer than each platform's latest timestamp already in the sheet. Assets replace rows tagged `finance-analytics-pipeline` when the export has data. |
+
+**Missing or stale data**
+
+- **Nothing was ingested.** Confirm the two folder levels after `Bank/`, `Crypto/`
+  or `Marketplace/`, the lowercase extension, the filename pattern and separator.
+  Extract ZIPs first. A PDF statement cannot be ingested. Files must stay the same
+  size for eight seconds. Check the logs for an already ingested MD5.
+- **The build succeeded but the CSV is old.** Run the relevant export step.
+  The build selects tables with ledger entries from the last 24 hours. An older
+  table may need its [dbt selector](transform/dbt/selectors.yml) run explicitly.
+- **An export fails on a missing table.** Both integration views build together.
+  A fresh warehouse needs the referenced source marts, even for a single CSV.
+  Check the missing relation against the [transactions](transform/dbt/models/integration_marts/imart_bind_transactions.sql)
+  and [assets](transform/dbt/models/integration_marts/imart_bind_assets.sql) SQL.
+- **A backfill appears in CSV but not Sheets.** Compare the platform's latest
+  timestamp in Sheets with the backfilled rows. Older or equal timestamps are
+  skipped. Repeating the export will not append those rows.
+
+## First setup
+
+1. Install Docker with Compose. From the repository root, copy
+   [env.example](env.example) to `.env` if you do not already have one.
+2. Set `FINANCE_DIR_HOST` to an existing host directory accessible to Docker.
+   Use forward slashes on Windows, e.g. `G:/Finance`. Keep
+   `FINANCE_DATA_DIR_CONTAINER=/app/data/finance`. The two paths are the same
+   folder on opposite sides of the [Docker mount](docker-compose.yml).
+3. For Sheets, put the service account JSON in `data/credentials/`, set
+   `GOOGLE_SA_JSON_PATH` to its path under `/app/data/credentials/`, set
+   `FINANCE_GOOGLE_SPREADSHEET_ID` and give the service account edit access.
+   Configure the history tab and table via `FINANCE_HISTORY_GOOGLE_SHEET_NAME`
+   and `FINANCE_HISTORY_GOOGLE_TABLE_NAME`. The current Compose service uses
+   the default `Assets` tab and table. Keep credentials and `.env` out of Git.
+4. Run the following commands. Use `docker compose up -d` again after changing
+   the environment or mounts so Compose can recreate the service.
 
 ```bash
-# Rebuild after dependency or Docker changes
+docker compose config --quiet
 docker compose up --build -d
+docker compose ps
+docker compose exec -T etl-dagster-dbt-worker ls -la /app/data/finance
 ```
 
-## Data Contract System
-
-All data sources require a YAML contract before ingestion. Contracts define schema, parsing rules, and metadata.
-
-**Example Contract** (`data/contracts/bakai_transactions.yaml`):
-
-```yaml
-version: 1.0.0
-dataset: bakai_transactions
-description: Raw transaction export from Bakai Bank
-owner: finance-analytics-team
-domain: banking
-source_system: Bakai Bank
-format: XLSX
-encoding: utf-8
-skip_header_rows: 16
-skip_footer_rows: 6
-
-target_table:
-  schema: prod_raw
-  name: bakai_transactions
-
-columns:
-  - name: "№ док."
-    type: varchar
-    nullable: true
-    description: Bank document number
-    source_column_index: 0
-
-  - name: "Дата"
-    type: varchar
-    nullable: false
-    description: Transaction timestamp
-    source_column_index: 1
-    format: "%d.%m.%Y %H:%M:%S"
-
-  - name: "Дебет"
-    type: varchar
-    nullable: true
-    description: Debit amount
-    source_column_index: 3
-
-metadata:
-  refresh_frequency: monthly
-  data_classification: internal
-  retention_period_days: 2555
-  file_pattern: "*.xlsx"
-```
-
-## Adding a New Data Source
-
-Follow this workflow to onboard a new data source:
-
-### 1. Create Data Contract
-
-```bash
-# Create contract file
-touch data/contracts/new_source_transactions.yaml
-```
-
-Define schema, parsing rules, and metadata (see example above).
-
-### 2. Place Data Files
-
-```bash
-# Bank data
-{FINANCE_DIR}/To Parse/Bank/{source}/{data_type}/file.csv
-
-# Crypto data
-{FINANCE_DIR}/To Parse/Crypto/{platform}/{transaction_type}/file.csv
-```
-
-### 3. Create dbt Models
-
-```bash
-# Staging layer (type casting)
-touch transform/dbt/models/staging/new_source/stg_load_new_source_transactions.sql
-
-# Core layer (business logic)
-touch transform/dbt/models/core/new_source/core_load_new_source_transactions.sql
-
-# Mart layer (analytics)
-touch transform/dbt/models/marts/new_source/mart_load_new_source_transactions.sql
-```
-
-### 4. Add Column Mappings
-
-Edit `transform/dbt/seeds/mappings/transactions_column_map.csv` to define standardized column names and types.
-
-### 5. Test & Validate
-
-```bash
-# Run ingestion
-make up  # Start pipeline
-
-# Check Dagster UI for ingestion success
-# http://localhost:3000
-
-# Build dbt models
-make dbt-build
-
-# Run tests
-make test-integration
-```
-
-## Pipeline Orchestration
-
-### Available Jobs
-
-The pipeline defines four jobs that can be executed manually or scheduled:
-
-| Job | Description |
-|-----|-------------|
-| `build_finance_data_pipeline` | Ingest → Transform → Validate (stg/core/mart layers) |
-| `export_pipeline` | Build imart → Export CSV & Sheets |
-| `maintenance_pipeline` | Archive files → Cleanup exports |
-| `monthly_full_pipeline` | Run all three pipelines sequentially |
-
-### Scheduled Jobs
-
-Currently, only one schedule is configured:
-
-| Job | Schedule | Description |
-|-----|----------|-------------|
-| `monthly_full_pipeline` | 1st of month 06:00 (cron: `0 6 1 * *`) | Complete pipeline: ingest, transform, export, maintenance |
-
-**Note**: The other jobs (`build_finance_data_pipeline`, `export_pipeline`, `maintenance_pipeline`) are defined but not scheduled. They can be triggered manually via Dagster UI or scheduled by adding `ScheduleDefinition` entries in `orchestration/repo.py`.
-
-### Manual Execution
-
-In Dagster UI:
-1. Navigate to **Jobs**
-2. Select job to run
-3. Click **Launch Run**
-4. View logs and asset materializations
-
-## Data Quality
-
-Great Expectations checkpoints run at two critical stages:
-
-### 1. Post-Ingestion Validation
-
-Validates raw data immediately after ingestion:
-- Column presence
-- Data type compatibility
-- Null constraint adherence
-- Row count thresholds
-
-### 2. Post-Mart Validation
-
-Validates final analytics tables:
-- Business rule compliance
-- Referential integrity
-- Aggregate consistency
-- Expected value ranges
-
-Failed validations:
-- Block downstream assets
-- Generate detailed failure reports
-- Trigger alerting (if configured)
-
-Configuration: `data/quality/gx/great_expectations.yml`
-
-## Export Destinations
-
-### CSV Snapshots
-
-- **Location**: `{FINANCE_DIR}/exports/csv/{date}/`
-- **Contents**: Full snapshot of `FINANCE_HISTORY_EXPORT_TABLE`
-- **Artifacts**:
-  - `data.csv` - Full export
-  - `latest.csv` - Symlink to most recent
-  - `manifest.json` - Metadata (row count, MD5, timestamp)
-
-### Google Sheets
-
-- **Mode**: Incremental (high-watermark based on `transaction_dt`)
-- **Bookmark**: Stored in `prod_meta.export_bookmarks`
-- **Deduplication**: Only new transactions since last export
-- **Rate Limiting**: Batched writes to respect API limits
-
-## Code Quality Standards
-
-### Enforced Rules
-
-- **Line Length**: 100 characters (Black, Ruff)
-- **Type Hints**: Required on all functions (mypy strict mode)
-- **Import Sorting**: Automated via Ruff
-- **Docstrings**: Required on public functions
-- **String Formatting**: f-strings preferred over `.format()`
-
-### Pre-Commit Hooks
-
-Automatically run on `git commit`:
-- Ruff linting
-- Black formatting
-- mypy type checking
-- Trailing whitespace removal
-- YAML syntax validation
-
-Install hooks:
-```bash
-make setup
-```
-
-## Testing Strategy
-
-### Test Pyramid
-
-```
-        /\
-       /e2e\        # Full pipeline integration (few)
-      /------\
-     /integr.\     # DuckDB + dbt tests (some)
-    /----------\
-   /   unit     \  # Fast isolated tests (many)
-  /--------------\
-```
-
-### Test Markers
-
-Use pytest markers to run specific test suites:
-
-```bash
-pytest -m unit              # Unit tests only
-pytest -m integration       # Integration tests
-pytest -m dagster          # Dagster asset tests
-pytest -m e2e              # End-to-end tests
-```
-
-### Coverage Requirements
-
-- Unit tests: >80% coverage on `src/` modules
-- Integration tests: Cover all dbt model layers
-- E2E tests: Validate complete pipeline workflows
-
-## Troubleshooting
-
-### Common Issues
-
-#### 1. Docker Volume Access Errors
-
-**Symptom**: `Permission denied` or `File not found` errors
-
-**Solution**:
-- Ensure Docker Desktop has file sharing enabled for your drive
-- Verify paths in `.env` use forward slashes (even on Windows)
-- Check `FINANCE_DIR_HOST` points to correct location
-
-#### 2. Google Sheets Authentication Fails
-
-**Symptom**: `401 Unauthorized` or `403 Forbidden`
-
-**Solution**:
-- Verify service account JSON is valid
-- Ensure spreadsheet is shared with service account email
-- Check `GOOGLE_SA_JSON_PATH` points to correct file
-
-#### 3. dbt Models Fail to Build
-
-**Symptom**: `Compilation Error` or `Database Error`
-
-**Solution**:
-- Check DuckDB file exists: `ls -lh data/warehouse/analytics.duckdb`
-- Verify raw tables exist: Run ingestion first
-- Check dbt syntax: `make dbt-parse`
-
-#### 4. Ingestion Skips Files
-
-**Symptom**: Files in directory but not ingested
-
-**Solution**:
-- Check MD5 in `prod_meta.ingest_ledger` (may be duplicate)
-- Verify file stability (pipeline waits 8 seconds for upload completion)
-- Ensure data contract exists for the data source
-
-### Viewing Logs
-
-```bash
-# Follow worker logs
-docker compose logs worker -f
-
-# View Dagster daemon logs
-docker compose logs dagster-daemon -f
-
-# Check recent logs
-docker compose logs --tail=100 worker
-```
-
-### Inspecting DuckDB
-
-```bash
-# Connect to warehouse
-poetry run python -c "
-import duckdb
-con = duckdb.connect('data/warehouse/analytics.duckdb')
-con.execute('SHOW TABLES').show()
-"
-
-# Query specific table
-poetry run python -c "
-import duckdb
-con = duckdb.connect('data/warehouse/analytics.duckdb')
-con.execute('SELECT * FROM prod_mart.mart_load_bakai_transactions LIMIT 5').show()
-"
-```
-
-## Performance Considerations
-
-### DuckDB Optimization
-
-- **Single File**: All data in one `.duckdb` file for simplicity
-- **Column Store**: Efficient for analytical queries
-- **Parallel Execution**: Automatic query parallelization
-- **Memory Management**: Configurable via environment variables
-
-### dbt Optimization
-
-- **Incremental Models**: Use for large, append-only tables
-- **Materialization Strategy**: Tables for marts, views for integration marts
-- **Model Selection**: Use `--select` to build specific models
-- **dbt Artifacts**: Cached in `transform/dbt/target/`
-
-### Pipeline Optimization
-
-- **Parallel Asset Execution**: Dagster automatically parallelizes independent assets
-- **Parquet Caching**: CSV/XLSX converted to Parquet for fast re-ingestion
-- **Incremental Exports**: Only new data exported to Google Sheets
-- **File Stability Checks**: Prevents processing incomplete uploads
-
-## Security Best Practices
-
-### Secrets Management
-
-- ✅ Store credentials in `.env` (gitignored)
-- ✅ Use service accounts for Google Sheets (not personal accounts)
-- ✅ Rotate service account keys periodically
-- ✅ Restrict file permissions on credential files
-
-```bash
-chmod 600 credentials/*.json
-chmod 600 .env
-```
-
-### Data Privacy
-
-- ✅ All data processed locally (no cloud uploads except Sheets export)
-- ✅ DuckDB file encrypted at rest (if using encrypted filesystem)
-- ✅ No telemetry or external logging
-- ✅ Audit trail via `prod_meta.ingest_ledger`
-
-## Contributing
-
-### Commit Message Convention
-
-Use imperative, capitalized commit messages:
-
-✅ Good:
-- `Add Bybit spot orders ingestion`
-- `Fix currency conversion in core layer`
-- `Update dbt column mappings for Telegram`
-
-❌ Bad:
-- `added bybit orders`
-- `fixed bug`
-- `updates`
-
-### Pull Request Checklist
-
-- [ ] Code passes `make lint` and `make fmt`
-- [ ] All tests pass: `make test`
-- [ ] New features include tests
-- [ ] dbt models include tests and documentation
-- [ ] `.env.example` updated if new variables added
-- [ ] CHANGELOG.md updated (if user-facing changes)
-
-## License
-
-[Specify your license here]
-
-## Support
-
-For issues, questions, or contributions:
-- **Issues**: [GitHub Issues](your-repo-url/issues)
-- **Documentation**: See `docs/` directory
-- **Slack/Discord**: [Your community link]
-
----
-
-**Built with ❤️ using modern data engineering best practices**
+The warehouse lives at `data/warehouse/analytics.duckdb` with the example
+configuration. Keep original statements outside the repository. The pipeline
+can replace raw tables on fresh loads, and `data/raw/` is a Parquet cache.
+
+## Where to change the pipeline
+
+| Change | Files to inspect |
+|---|---|
+| Input format or column order | [YAML contracts](data/contracts/) and [reader](src/datacontract_io/readers.py) |
+| Folder scanning, merging or snapshot selection | [Dagster ingestion](orchestration/assets_ingest.py) and [ingestion service](src/ingestion/service.py) |
+| Column names and types | [Column mapping seed](transform/dbt/seeds/mappings/transactions_column_map.csv) and [staging models](transform/dbt/models/staging/) |
+| Business rules or balances | [Core models](transform/dbt/models/core/), [snapshots](transform/dbt/snapshots/) and [marts](transform/dbt/models/marts/) |
+| Which sources appear in each report | [Integration views](transform/dbt/models/integration_marts/) |
+| Quality checks | [Dagster checks](orchestration/assets_quality_ge.py) and [Great Expectations setup](orchestration/quality_gx/) |
+| Output destinations and archiving | [CSV](orchestration/assets_export_csv.py), [transactions sheet](orchestration/assets_export_sheets.py), [assets sheet](orchestration/assets_export_assets_sheets.py) and [maintenance](orchestration/assets_maintenance.py) |
+
+For a new source, match the folder pair to the contract stem, e.g.
+`T-Bank/transactions` → `t_bank_transactions.yaml`. Add the source definition,
+mapping, models and a matching `run_<contract_stem>` [selector](transform/dbt/selectors.yml)
+before placing files in the live input tree. Add the mart to the relevant combined
+view and check its quality rules.
+
+For local development use Python 3.11 or 3.12 and `poetry install --with dev`.
+Run `poetry run pytest` for tests and `poetry run ruff check .` for linting.
+See the [Makefile](Makefile) for additional commands.

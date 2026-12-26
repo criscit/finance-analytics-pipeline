@@ -51,6 +51,8 @@ BANK_CONFIG = IngestionSourceConfig(
     leaf_label="data type",
     structure_hint="Bank/{source}/<data_type>/",
     leaf_options_factory=_bank_leaf_options,
+    # Legacy marketplace CSVs under Bank/ have their own ingestion route.
+    excluded_tables=frozenset({"ozon_transactions", "wb_transactions"}),
 )
 
 CRYPTO_CONFIG = IngestionSourceConfig(
@@ -103,7 +105,7 @@ def ingest_marketplace(context: AssetExecutionContext) -> Output[dict[str, int]]
     return _run_asset_ingestion(MARKETPLACE_CONFIG, context)
 
 
-@asset(name="ingest_crypto")
+@asset(name="ingest_crypto", deps=["scrape_marketplaces"])
 def ingest_crypto(context: AssetExecutionContext) -> Output[dict[str, int]]:
     """Ingest crypto exchange exports into the raw DuckDB schema."""
     return _run_asset_ingestion(CRYPTO_CONFIG, context)

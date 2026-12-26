@@ -25,18 +25,29 @@ down: ## Stop the pipeline services
 logs: ## Show logs from pipeline services
 	docker compose logs -f pipeline-worker
 
-# Transaction fetching (Playwright, host-side with a visible browser)
-fetch-install: ## Install Playwright + Chromium for the fetch script (host only)
-	poetry install --with fetch
-	poetry run playwright install chromium
+.PHONY: monthly
+monthly: ## Scrape WB and Ozon, ingest, build, export to CSV and Sheets, then archive
+	systemctl --user start finance-marketplace.socket
+	docker compose run --rm --no-deps -T etl-dagster-dbt-worker dagster job execute -m orchestration.repo -j monthly_full_pipeline
 
-fetch-only: ## Fetch transactions into the "To Parse" folder (no pipeline run)
+# Manual marketplace exports on the host
+.PHONY: scrape scrape-ozon scrape-wb install-marketplace-socket
+install-marketplace-socket: ## Enable local Chrome collection from Dagster on Linux
+	bash infra/install-marketplace-socket.sh
+
+fetch-install: ## Install Playwright for use with local Chrome
+	poetry install --with fetch --no-root
+
+scrape: ## Save Ozon and WB CSVs without running Dagster
 	poetry run python -m scripts.fetch
 
-fetch: ## Fetch transactions, then run the build pipeline in the container
-	poetry run python -m scripts.fetch
-	docker compose exec -T etl-dagster-dbt-worker \
-		dagster job execute -m orchestration.repo -j build_finance_data_pipeline
+scrape-ozon: ## Save Ozon Bank transactions and order items
+	poetry run python -m scripts.fetch --sources ozon
+
+scrape-wb: ## Save WB wallet transactions and receipt items
+	poetry run python -m scripts.fetch --sources wb
+
+fetch fetch-only: scrape ## Alias for scrape (files only)
 
 # Code quality
 lint: ## Run linting (ruff + black + mypy)
