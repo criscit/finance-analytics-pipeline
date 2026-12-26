@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import duckdb
 import pytest
+from dagster import build_asset_context
 
 # Import here to avoid circular import issues
 try:
@@ -157,13 +158,13 @@ class TestFileColumns:
 class TestIngestionAsset:
     """Test the main ingestion asset."""
 
-    def test_ingest_bank_no_input_path(self) -> None:
+    def test_ingest_bank_no_input_path(self, tmp_path: Path) -> None:
         """Test ingestion when input path doesn't exist."""
         from src.ingestion.service import IngestionContext, IngestionSourceConfig
 
-        fake_path = Path("/nonexistent/path")
+        fake_path = tmp_path / "To Parse" / "Bank"
         test_context = IngestionContext(
-            duckdb_path="/tmp/test.duckdb",
+            duckdb_path=str(tmp_path / "test.duckdb"),
             finance_data_root=fake_path.parent,
             stability_seconds=0,
         )
@@ -181,11 +182,12 @@ class TestIngestionAsset:
         with (
             patch("orchestration.assets_ingest.INGESTION_CONTEXT", test_context),
             patch("orchestration.assets_ingest.BANK_CONFIG", test_config),
+            build_asset_context() as context,
         ):
-            # Should handle nonexistent path gracefully (no files to process)
-            result = ingest_bank()
-            assert result.value["ingested"] == 0  # type: ignore[attr-defined]
-            assert result.value["errors"] == 0  # type: ignore[attr-defined]
+            result = ingest_bank(context)
+            assert fake_path.is_dir()
+            assert result.value["ingested"] == 0
+            assert result.value["errors"] == 0
 
     def test_ingest_bank_success(self) -> None:
         """Test successful ingestion."""
@@ -224,8 +226,9 @@ class TestIngestionAsset:
             with (
                 patch("orchestration.assets_ingest.INGESTION_CONTEXT", test_context),
                 patch("orchestration.assets_ingest.BANK_CONFIG", test_config),
+                build_asset_context() as context,
             ):
-                result = ingest_bank()
+                result = ingest_bank(context)
 
                 assert result.value["ingested"] == 0  # type: ignore[attr-defined]
                 assert result.value["skipped"] == 0  # type: ignore[attr-defined]

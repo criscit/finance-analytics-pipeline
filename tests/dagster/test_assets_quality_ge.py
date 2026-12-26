@@ -3,6 +3,8 @@
 from typing import Any
 from unittest.mock import patch
 
+from dagster import build_asset_context
+
 from orchestration.assets_quality_ge import run_ge_raw_checkpoints
 
 
@@ -27,7 +29,9 @@ class TestGreatExpectationsAsset:
             "validation_count": 5,
         }
 
-        result = run_ge_raw_checkpoints()
+        with build_asset_context() as context:
+            result = run_ge_raw_checkpoints(context)
+        mock_run_checkpoint.assert_called_once_with("check_raw", filter_tables={"test_table"})
 
         # Should return success
         assert result.value["status"] == "success"  # type: ignore[attr-defined]
@@ -35,13 +39,10 @@ class TestGreatExpectationsAsset:
 
     @patch("orchestration.assets_quality_ge._run_checkpoint")
     @patch("src.duckdb_utils.get_recently_ingested_tables")
-    @patch("orchestration.assets_quality_ge.get_dagster_logger")
     def test_run_ge_checkpoints_logging(
-        self, mock_logger: Any, mock_get_tables: Any, mock_run_checkpoint: Any
+        self, mock_get_tables: Any, mock_run_checkpoint: Any
     ) -> None:
         """Test that GE checkpoint logs appropriately."""
-        mock_log = mock_logger.return_value
-
         # Mock recently ingested tables
         mock_get_tables.return_value = {
             "tables_to_process": [{"table_nm": "test_table", "selector_nm": "run_test_table"}]
@@ -54,10 +55,9 @@ class TestGreatExpectationsAsset:
             "validation_count": 5,
         }
 
-        run_ge_raw_checkpoints()
-
-        # Verify logging calls (should be multiple info calls)
-        assert mock_log.info.call_count >= 1
+        with build_asset_context() as context, patch.object(context.log, "info") as info:
+            run_ge_raw_checkpoints(context)
+            info.assert_any_call("Raw table GE checkpoint completed successfully")
 
     @patch("orchestration.assets_quality_ge._run_checkpoint")
     @patch("src.duckdb_utils.get_recently_ingested_tables")
@@ -77,7 +77,9 @@ class TestGreatExpectationsAsset:
             "validation_count": 5,
         }
 
-        result = run_ge_raw_checkpoints()
+        with build_asset_context() as context:
+            result = run_ge_raw_checkpoints(context)
+        assert result.metadata["validation_count"].value == 5
 
         # Check metadata structure
         assert "status" in result.metadata  # type: ignore[attr-defined]
