@@ -5,9 +5,10 @@ Two-stage flow (2026 only):
 1. Wallet ``История операций``: open each operation card (a modal) and record the real type,
    status, date+time, commission, signed amount and the operation id. Covers both пополнения
    and списания.
-2. For every **списание** (negative amount), match a fiscal receipt in ``Чеки``
+2. For every settled debit, match a fiscal receipt in ``Чеки``
    (``/lk/receipts/get``) by amount — the wallet and receipt timestamps diverge, but amounts
    match exactly — open it (new tab) and emit **one row per product** from its items table.
+   Refunds and top-ups keep their own wallet row without reusing purchase receipts.
 
 The wallet is guarded by a JS anti-bot interstitial and a wallet password overlay, both handled
 by :func:`_wb_goto` / :func:`_wait_for_wallet_ready`.
@@ -19,6 +20,7 @@ import contextlib
 import re
 import time
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 from playwright.sync_api import Locator, Page
@@ -29,7 +31,7 @@ from scripts.fetch.core import (
     RU_MONTHS,
     FetchCtx,
     SourceConfig,
-    dump_discovery,
+    allocate_cash_flow,
     goto,
     logger,
     parse_amount,
@@ -71,7 +73,7 @@ WB_CARD_AMOUNT = "[class*='amountPopup--']"  # signed amount, e.g. minus 3 446 R
 WB_CARD_DETAIL_ROW = "[class*='detailRow--']"  # label/value pair rows
 WB_CARD_DETAIL_LABEL = "[class*='detailLabel--']"
 WB_CARD_DETAIL_VALUE = "[class*='detailValue--']"
-WB_CARD_CLOSE = "[class*='mo-modal__close']"
+WB_CARD_CLOSE = ".mo-modal__paper button[aria-label='Close'], [class*='mo-modal__close']"
 # Receipts list (/lk/receipts/get, tab "Чеки"):
 WB_RECEIPT_ITEM = "[data-testid='receipt-item']"
 WB_RECEIPT_DATE = "[class*='receipt-page-date']"
@@ -139,9 +141,24 @@ def _wait_for_wallet_ready(page: Page) -> None:
 
 def _wb_goto(page: Page, url: str) -> None:
     """Navigate to a WB page and wait past the anti-bot / password gates before reading."""
-    goto(page, url)
-    _wait_for_wallet_ready(page)
-    settle(page)
+    if page.url != url:
+        goto(page, url)
+    while True:
+        settle(page)
+        _wait_for_wallet_ready(page)
+        if not any(marker in page.url.lower() for marker in SOURCE.login_markers):
+            return
+        logger.warning("[wb] Complete sign-in in Chrome. Waiting for the WB redirect.")
+        # Let WB finish exchanging the login code before navigating away.
+        page.wait_for_url(
+            lambda value: value.startswith("https://www.wildberries.ru/")
+            and "/wb-id/callback" not in value
+            and "/security/login" not in value,
+            timeout=0,
+        )
+        settle(page)
+        if page.url.split("?")[0] != url.split("?")[0]:
+            goto(page, url)
 
 
 # --------------------------------------------------------------------------------------
@@ -181,10 +198,10 @@ def _open_card(page: Page, row: Locator) -> bool:
     and Комиссия are read before they render.
     """
     try:
-        row.click(timeout=ACTION_TIMEOUT_MS)
+        row.evaluate("e => e.click()", timeout=ACTION_TIMEOUT_MS)
         page.wait_for_selector(WB_CARD, state="visible", timeout=ACTION_TIMEOUT_MS)
     except Exception:
-        logger.warning("[wb] Could not open an operation card; skipping it.")
+        logger.warning("[wb] Could not open an operation card.")
         return False
     card = page.locator(WB_CARD).first
     previous = -1
@@ -207,12 +224,20 @@ def _close_card(page: Page) -> None:
             if attempt == 0:
                 page.keyboard.press("Escape")
             else:
-                page.locator(WB_CARD_CLOSE).first.click(timeout=2_000)
+                page.locator(WB_CARD_CLOSE).first.evaluate("e => e.click()", timeout=2_000)
         for _ in range(10):
             if page.locator(WB_CARD).count() == 0:
                 return
             page.wait_for_timeout(300)
-    logger.warning("[wb] Operation card did not close; subsequent reads may be stale.")
+            if page.locator(WB_CARD).count():
+                _paint_frame(page)
+    raise RuntimeError("WB operation card did not close")
+
+
+def _paint_frame(page: Page) -> None:
+    """Request a compositor frame when Chrome throttles a background window."""
+    with contextlib.suppress(Exception):
+        page.screenshot(clip={"x": 0, "y": 0, "width": 1, "height": 1}, timeout=600)
 
 
 def _clean_commission(value: str) -> str:
@@ -248,38 +273,60 @@ def _read_card(page: Page) -> dict[str, str]:
     }
 
 
-def _collect_operation_cards(ctx: FetchCtx) -> list[dict[str, str]]:
-    """Open every 2026 operation card on the wallet page and return their fields."""
-    page = ctx.page
+def _load_history(page: Page, floor: datetime) -> Locator:
+    """Scroll until the oldest group predates the requested range or loading stops."""
     _wb_goto(page, URL_WB_WALLET)
-    # The transaction list renders via XHR after the gates clear; wait for the first row.
-    with contextlib.suppress(Exception):
-        page.wait_for_selector(WB_WALLET_ROW, timeout=ACTION_TIMEOUT_MS)
+    # WB can show a history error even after successful sign-in.
+    error = page.locator("[class*='transactionsHistoryError--']")
+    challenge = page.get_by_text("captcha-support@rwb.ru", exact=False)
+    page.locator(WB_WALLET_ROW).or_(error).or_(challenge).first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    if challenge.first.is_visible():
+        raise RuntimeError("WB browser verification failed. Open WB in visible Chrome.")
+    if error.first.is_visible():
+        raise RuntimeError("WB reported: Не удалось загрузить историю операций")
     sections = page.locator(WB_WALLET_CONTAINER).locator(WB_WALLET_SECTION)
+    if not sections.count():
+        raise RuntimeError("WB wallet history did not load. Check sign-in and wallet access.")
+
+    wallet_rows = page.locator(WB_WALLET_ROW)
+    while True:
+        oldest = _parse_wb_datetime(text_of(sections.last, WB_WALLET_DATE))
+        if oldest and oldest.date() < floor.date():
+            break
+        previous = wallet_rows.count()
+        wallet_rows.last.evaluate("e => e.scrollIntoView()")
+        for _ in range(6):
+            _paint_frame(page)
+            page.wait_for_timeout(350)
+            if wallet_rows.count() > previous:
+                break
+        else:
+            break
+    return sections
+
+
+def _collect_operation_cards(ctx: FetchCtx) -> list[dict[str, str]]:
+    """Open every in-range operation card and return its fields."""
+    page = ctx.page
+    floor = max(WB_MIN_DATE, ctx.cutoff or WB_MIN_DATE)
+    sections = _load_history(page, floor)
     section_count = sections.count()
-    if section_count == 0:
-        dump_discovery(page, ctx.out_dir, "wb_wallet")
-        logger.warning(
-            "[wb] No wallet sections matched '{}' — saved discovery dump.", WB_WALLET_ROW
-        )
-        return []
-
-    floor = WB_MIN_DATE
-    if ctx.cutoff and ctx.cutoff > floor:
-        floor = ctx.cutoff
-
     cards: list[dict[str, str]] = []
     for s_index in range(section_count):
         section = sections.nth(s_index)
         section_dt = _parse_wb_datetime(text_of(section, WB_WALLET_DATE))
-        if section_dt and section_dt < floor:
+        if section_dt and section_dt.date() < floor.date():
             continue  # whole date group is older than the cutoff
         rows = section.locator(WB_WALLET_ROW)
         for r_index in range(rows.count()):
             if not _open_card(page, rows.nth(r_index)):
-                continue
+                raise RuntimeError("WB operation could not be opened. Aborting partial export.")
             card = _read_card(page)
             _close_card(page)
+            if not all(card[key] for key in ("transaction_dttm", "type", "order_amt_rub")):
+                raise RuntimeError("Incomplete WB operation. Aborting partial export.")
+            if ctx.cutoff and datetime.fromisoformat(card["transaction_dttm"]) <= floor:
+                continue
             cards.append(card)
             logger.info(
                 "[wb] card: {} {} {}", card["transaction_dttm"], card["type"], card["order_amt_rub"]
@@ -294,6 +341,21 @@ def _load_receipt_index(page: Page) -> list[dict[str, str]]:
     """Load the receipts list as ``{index, amount_abs, date_text}`` rows for amount matching."""
     _wb_goto(page, URL_WB_RECEIPTS)
     items = page.locator(WB_RECEIPT_ITEM)
+    items.first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    trigger = page.locator('[class*="receipt-page-bottom"] .infinite-scroll-trigger')
+    while trigger.count():
+        oldest = _parse_wb_datetime(text_of(items.last, WB_RECEIPT_DATE))
+        if oldest and oldest < WB_MIN_DATE:
+            break
+        previous = items.count()
+        trigger.first.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
+        for _ in range(8):
+            _paint_frame(page)
+            page.wait_for_timeout(400)
+            if items.count() > previous:
+                break
+        else:
+            break
     receipts: list[dict[str, str]] = []
     for index in range(items.count()):
         item = items.nth(index)
@@ -334,7 +396,7 @@ def _read_receipt_items(page: Page, receipt_index: int) -> tuple[str, list[dict[
     open_button = page.locator(WB_RECEIPT_ITEM).nth(receipt_index).locator(WB_RECEIPT_OPEN)
     try:
         with page.context.expect_page(timeout=ACTION_TIMEOUT_MS) as popup_info:
-            open_button.first.click(timeout=ACTION_TIMEOUT_MS)
+            open_button.first.evaluate("e => e.click()", timeout=ACTION_TIMEOUT_MS)
         receipt_page = popup_info.value
         receipt_page.wait_for_load_state("domcontentloaded", timeout=ACTION_TIMEOUT_MS * 2)
         settle(receipt_page)
@@ -364,16 +426,30 @@ def _read_receipt_items(page: Page, receipt_index: int) -> tuple[str, list[dict[
 # --------------------------------------------------------------------------------------
 # Assembly
 # --------------------------------------------------------------------------------------
+def _wallet_amount(card: dict[str, str]) -> Decimal:
+    """Read the signed movement. Direct card payments can have an empty status."""
+    status = card["status"].casefold()
+    if any(marker in status for marker in ("не удал", "отклон", "отмен", "ошиб", "неуспеш")):
+        return Decimal(0)
+    amount = Decimal(card["order_amt_rub"])
+    if "возврат" in card["type"].casefold() and amount <= 0:
+        raise ValueError("A successful WB refund must be a credit")
+    return amount
+
+
 def _build_rows(ctx: FetchCtx, cards: list[dict[str, str]]) -> list[dict[str, str]]:
     """Combine operation cards with receipt items: one row per product for every списание."""
-    receipts = _load_receipt_index(ctx.page)
+    receipts = None
     used: set[int] = set()
     rows: list[dict[str, str]] = []
 
     for card in cards:
         receipt_url = ""
         items: list[dict[str, str]] = []
-        if card["order_amt_rub"].startswith("-"):  # any debit -> look for a receipt
+        amount = _wallet_amount(card)
+        if amount < 0:
+            if receipts is None:
+                receipts = _load_receipt_index(ctx.page)
             match_index = _match_receipt(card, receipts, used)
             if match_index is not None:
                 used.add(match_index)
@@ -394,13 +470,7 @@ def _build_rows(ctx: FetchCtx, cards: list[dict[str, str]]) -> list[dict[str, st
             "op_id": card["op_id"],
             "raw_details": card["raw_details"],
         }
-        if not items:
-            rows.append(base_row)
-            continue
-        for item in items:
-            row = dict(base_row)
-            row.update(item)
-            rows.append(row)
+        rows.extend(allocate_cash_flow(base_row, items, amount))
     return rows
 
 

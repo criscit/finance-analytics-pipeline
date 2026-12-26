@@ -1,4 +1,4 @@
-"""Playwright transaction fetchers (T-Bank, Ozon, Wildberries).
+"""Playwright transaction fetchers for Ozon and Wildberries.
 
 Run via the package entry point::
 

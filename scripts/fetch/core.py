@@ -11,10 +11,10 @@ import contextlib
 import csv
 import os
 import re
-import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import unquote, urlparse
 
@@ -29,14 +29,9 @@ logger = get_logger("fetch_sources")
 
 # Repo root: scripts/fetch/core.py -> parents[2].
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-# Canonical browser profile for fetch automation. Do not create alternate repo-local profiles
-# like data/profiles or data/chrome_*; T-Bank login state is expected to live here.
+# Shared by visible and headless marketplace runs.
 DEFAULT_PROFILE_DIR = PROJECT_ROOT / "data" / "browser_profile"
-# Finance-specific CDP port. Other local automation projects (e.g. crypto-wallet-analysis) use
-# 9222; sharing it makes this fetcher attach to the WRONG Chrome (wrong profile, not logged in).
-# Keep this unique so we always launch/reuse our own profile's Chrome.
-DEFAULT_CDP_PORT = 9224
-DEFAULT_CDP_URL = f"http://localhost:{DEFAULT_CDP_PORT}"
+DEFAULT_CDP_URL = "http://127.0.0.1:9224"
 CHROME_CHANNEL = "chrome"
 CHROME_ARGS: tuple[str, ...] = (
     "--no-first-run",
@@ -84,7 +79,7 @@ class SourceConfig:
     out_subdir: tuple[str, ...]
     login_markers: tuple[str, ...]  # URL substrings that indicate a login/auth page
     fetch: Callable[[FetchCtx], Path | None]
-    logged_in_url_markers: tuple[str, ...] = ()
+    ready_selector: str = ""
     # CSS selector for an element present ONLY when NOT logged in (e.g. the login form/button).
     # Filled in from real page HTML; when set it takes priority over the URL heuristic.
     auth_selector: str = ""
@@ -173,6 +168,23 @@ def parse_amount(text: str) -> str:
 def amount_key(amount: str) -> str:
     """Absolute-value key used to match a wallet debit against a receipt."""
     return amount.lstrip("-")
+
+
+def allocate_cash_flow(
+    base: dict[str, str], items: list[dict[str, str]], amount: Decimal
+) -> list[dict[str, str]]:
+    """Keep the original operation amount and allocate the settled amount exactly once."""
+    rows = [{**base, **item} for item in items] or [base.copy()]
+    # Discounts, delivery and instalments may prevent line totals from reconciling.
+    # In that case book the actual movement once, without inventing a split.
+    flows = [amount] + [Decimal(0)] * (len(rows) - 1)
+    if items and amount < 0 and all(item.get("item_amt_rub") for item in items):
+        totals = [Decimal(item["item_amt_rub"]) for item in items]
+        if all(total >= 0 for total in totals) and sum(totals) == -amount:
+            flows = [-total for total in totals]
+    for row, flow in zip(rows, flows, strict=True):
+        row["cash_flow_rub"] = format(flow, "f")
+    return rows
 
 
 def parse_ru_date(text: str) -> datetime | None:
@@ -269,10 +281,9 @@ def try_download(page: Page, selectors: Sequence[str]) -> Download | None:
 # --------------------------------------------------------------------------------------
 def is_logged_in(page: Page, source: SourceConfig) -> bool:
     """Not logged in if the URL looks like a login page or a known auth element is visible."""
-    url = page.url.lower()
-    if any(marker.lower() in url for marker in source.logged_in_url_markers):
-        return True
     if not _url_has_none(page, source.login_markers):
+        return False
+    if source.ready_selector and not page.locator(source.ready_selector).count():
         return False
     if not source.auth_selector:
         return True
@@ -285,7 +296,9 @@ def is_logged_in(page: Page, source: SourceConfig) -> bool:
     return True
 
 
-def ensure_logged_in(page: Page, source: SourceConfig) -> None:
+def ensure_logged_in(
+    page: Page, source: SourceConfig, login_step: Callable[[Page], bool] | None = None
+) -> None:
     """Open the source URL and block until the session is logged in."""
     current_host = urlparse(page.url).netloc
     source_host = urlparse(source.url).netloc
@@ -300,7 +313,10 @@ def ensure_logged_in(page: Page, source: SourceConfig) -> None:
         source.name,
     )
     while not is_logged_in(page, source):
-        time.sleep(LOGIN_POLL_SECONDS)
+        if login_step and login_step(page):
+            login_step = None  # Never retry a PIN after a rejection or an ambiguous result.
+        # Pump Playwright events even while a cached sign-in URL short-circuits DOM checks.
+        page.wait_for_timeout(LOGIN_POLL_SECONDS * 1000)
     logger.success("[{}] Login detected. Continuing.", source.name)
 
 
