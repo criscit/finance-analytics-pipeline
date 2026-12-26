@@ -8,6 +8,7 @@ with source_data as (
     transaction_bk,
     description,
     -1.0 * debit_amt as transaction_amt,
+    transaction_currency_cd,
     exchange_rate,
     transacted_at_utc,
     current_timestamp at time zone 'UTC' as processed_at
@@ -22,6 +23,7 @@ with source_data as (
     transaction_bk,
     description,
     credit_amt as transaction_amt,
+    transaction_currency_cd,
     exchange_rate,
     transacted_at_utc,
     current_timestamp at time zone 'UTC' as processed_at

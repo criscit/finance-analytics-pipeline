@@ -44,6 +44,8 @@ class BaseReader:
 
     # ---------- Column normalization & cleaning ----------
     def _normalize_columns_by_index(self, df: pd.DataFrame) -> pd.DataFrame:
+        if self.contract.dataset == "t_bank_transactions":
+            return self._normalize_t_bank(df)
         # Safer check: explicitly test for None (not truthiness)
         if any(c.source_column_index is not None for c in self.contract.columns):
             cols = [
@@ -63,6 +65,26 @@ class BaseReader:
                 cols[src_pos] = c.name
             df.columns = cols
         return df
+
+    def _normalize_t_bank(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Match both T-Bank layouts by header before any positional renaming."""
+        expected = self.contract.expected_columns()
+        if set(df.columns) == set(expected):
+            return df[expected]
+
+        layout = self.contract.metadata["account_export"]
+        aliases = layout["aliases"]
+        required = (set(expected) - set(layout["absent"]) - set(aliases.values())) | set(aliases)
+        missing = required - set(df.columns)
+        unexpected = set(df.columns) - required - set(layout["extra"])
+        if missing or unexpected:
+            raise ValueError(
+                f"Unknown T-Bank export: missing={sorted(missing)}, unexpected={sorted(unexpected)}"
+            )
+
+        result = df.rename(columns=aliases).reindex(columns=expected)
+        result["Статус"] = result["Статус"].replace(layout["statuses"])
+        return result
 
     def _post_process(self, df: pd.DataFrame) -> pd.DataFrame:
         """Post-process: normalize columns, clean data, then apply footer skip."""
@@ -89,7 +111,26 @@ class CSVReader(BaseReader):
 
 
 class ExcelReader(BaseReader):
-    pass
+    def read(self, path: str) -> pd.DataFrame:
+        """Read the account currency before skipping the statement header."""
+        cell = self.contract.metadata.get("account_currency_cell")
+        if not cell:
+            return super().read(path)
+
+        with pd.ExcelFile(path, engine="openpyxl") as workbook:
+            value = workbook.book.worksheets[0][cell].value
+            label = str(value).rsplit(",", 1)[-1].strip().casefold()
+            currency = self.contract.metadata["account_currencies"].get(label)
+            if not currency:
+                raise ValueError(f"Missing or unsupported account currency in {cell}")
+            df = workbook.parse(skiprows=self.contract.skip_header_rows, dtype=str)
+
+        # A constant currency must not turn empty rows into transactions.
+        if len(df.columns) != len(self.contract.columns) - 1 or "account_currency" in df:
+            raise ValueError("Unexpected column layout in account statement")
+        df["account_currency"] = pd.NA
+        result = self._post_process(df)
+        return result.assign(account_currency=currency)
 
 
 def make_reader(contract: DataContract) -> BaseReader:

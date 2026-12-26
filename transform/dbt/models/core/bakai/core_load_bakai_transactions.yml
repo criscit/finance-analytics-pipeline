@@ -26,6 +26,10 @@ models:
         description: Document number from bank export.
         data_type: varchar(32)
 
+      - name: transaction_currency_cd
+        description: Account currency from the Bakai statement header.
+        data_type: varchar(3)
+
       - name: transacted_at_utc
         description: Timestamp of the transaction.
         data_type: timestamp

@@ -1,4 +1,4 @@
-version: 1.0.0
+version: 2.0.0
 dataset: wb_transactions
 description: WB Кошелёк operations scraped from the wallet history, each enriched with its operation-card details and fiscal-receipt line items (one row per product)
 owner: finance-analytics-team
@@ -43,7 +43,7 @@ columns:
   - name: "order_amt_rub"
     type: varchar
     nullable: false
-    description: Signed operation amount in RUB (negative for debits/списания, positive for credits)
+    description: Signed wallet amount repeated for each item. Sum cash_flow_rub instead.
     source_column_index: 4
 
   - name: "order_item_num"
@@ -93,6 +93,12 @@ columns:
     nullable: true
     description: Raw newline-joined label/value lines from the operation card (debugging/audit)
     source_column_index: 12
+
+  - name: "cash_flow_rub"
+    type: varchar
+    nullable: false
+    description: Signed cash movement allocated across receipt lines, once per refund or top-up and zero for failed operations
+    source_column_index: 13
 
 metadata:
   refresh_frequency: monthly

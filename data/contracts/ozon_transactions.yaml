@@ -1,6 +1,6 @@
-version: 1.0.0
+version: 2.0.0
 dataset: ozon_transactions
-description: Ozon Bank operations scraped from the operations history, each enriched with its order items where available (one row per item)
+description: One row per purchase item when available, otherwise one row per bank operation including refunds
 owner: finance-analytics-team
 domain: marketplace
 source_system: Ozon
@@ -25,7 +25,7 @@ columns:
   - name: "order_amt_rub"
     type: varchar
     nullable: false
-    description: Signed operation amount in RUB (negative for purchases/debits, positive for credits)
+    description: Signed bank amount repeated for each item. Sum cash_flow_rub instead.
     source_column_index: 1
 
   - name: "item_amt_rub"
@@ -67,7 +67,7 @@ columns:
   - name: "order_url"
     type: varchar
     nullable: true
-    description: URL of the linked order page; empty when no order link present
+    description: Order or return link supplied by the bank, if available
     source_column_index: 8
 
   - name: "raw_details"
@@ -76,9 +76,21 @@ columns:
     description: Raw newline-joined text of the operation detail dialog (debugging/audit)
     source_column_index: 9
 
+  - name: "operation_id"
+    type: varchar
+    nullable: false
+    description: Ozon Bank operation identifier shared by all items in the same payment
+    source_column_index: 10
+
+  - name: "cash_flow_rub"
+    type: varchar
+    nullable: false
+    description: Signed cash movement allocated across rows, zero for failed operations
+    source_column_index: 11
+
 metadata:
   refresh_frequency: monthly
   data_classification: internal
   retention_period_days: 2555  # ~7 years for financial data
-  pii_fields: ['order_url']
+  pii_fields: ['order_url', 'operation_id', 'raw_details']
   file_pattern: "ozon_*.csv"

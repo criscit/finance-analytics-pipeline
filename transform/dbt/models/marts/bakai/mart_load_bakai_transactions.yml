@@ -12,6 +12,12 @@ models:
     incremental_strategy: delete+insert
     unique_key: transaction_bk
   columns:
+  - name: transaction_currency_cd
+    data_type: varchar(3)
+    data_tests:
+    - not_null
+    - accepted_values:
+        values: ['KGS', 'USD']
   - name: transaction_bk
     description: 'Business key (MD5 hash) for unique identification'
     data_type: varchar(32)

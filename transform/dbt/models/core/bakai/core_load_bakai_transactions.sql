@@ -9,11 +9,13 @@ select
     concat_ws(
       '|',
       'bakai',
+      transaction_currency_cd,
       transacted_at,
       coalesce(doc_no, 'no_doc_no')
     )
   ) as transaction_bk,
   doc_no,
+  transaction_currency_cd,
   transacted_at - interval '3 hours' as transacted_at_utc,
   correspondent_account,
   debit_amt,

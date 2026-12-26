@@ -1,4 +1,4 @@
-version: 1.0.0
+version: 1.1.0
 dataset: t_bank_transactions
 description: Raw transaction export from T-Bank containing card transactions with rewards, cashback, and currency conversion details
 owner: finance-analytics-team
@@ -119,3 +119,14 @@ metadata:
   retention_period_days: 2555  # ~7 years for financial data
   pii_fields: ['Номер карты']
   file_pattern: "*.csv"
+  # The account export has different headers and no posting date or standalone cashback.
+  account_export:
+    aliases:
+      Сумма в валюте счёта: Сумма платежа
+      Валюта счёта: Валюта платежа
+      Категория по-умолчанию: Категория
+      Округление: Округление на инвесткопилку
+    absent: [Дата платежа, Кэшбэк]
+    extra: [Имя счёта, Ваша категория, Сообщение, Учёт в аналитике]
+    statuses:
+      Ок: OK

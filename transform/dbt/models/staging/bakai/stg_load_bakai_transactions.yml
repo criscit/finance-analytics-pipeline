@@ -10,6 +10,13 @@ models:
       seed_name: bakai
 
     columns:
+      - name: transaction_currency_cd
+        data_type: varchar(3)
+        data_tests:
+          - not_null
+          - accepted_values:
+              values: ['KGS', 'USD']
+
       - name: __load_key
         description: Load key for the transaction.
         data_type: varchar(32)

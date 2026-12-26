@@ -1,4 +1,4 @@
-version: 1.0.0
+version: 1.1.0
 dataset: bakai_transactions
 description: Raw transaction export from Bakai Bank containing account-based transactions with debit/credit entries and exchange rates
 owner: finance-analytics-team
@@ -60,9 +60,20 @@ columns:
     nullable: true
     description: Exchange rate applied to the transaction for currency conversion as string with comma separator
     source_column_index: 6
+
+  - name: account_currency
+    type: varchar
+    nullable: false
+    description: ISO currency of the account in the statement header
     format: "decimal with comma separator, empty string for null"
 
 metadata:
+  account_currency_cell: B7
+  account_currencies:
+    сом: KGS
+    доллар сша: USD
+    kgs: KGS
+    usd: USD
   refresh_frequency: monthly
   data_classification: internal
   retention_period_days: 2555  # ~7 years for financial data
