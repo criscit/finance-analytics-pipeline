@@ -46,6 +46,13 @@ class BaseReader:
     def _normalize_columns_by_index(self, df: pd.DataFrame) -> pd.DataFrame:
         if self.contract.dataset == "t_bank_transactions":
             return self._normalize_t_bank(df)
+        if self.contract.dataset == "bybit_withdrawals":
+            # Bybit may insert expectedBroadcastAt before price_usd.
+            expected = self.contract.expected_columns()
+            fields = df.drop(columns=["expectedBroadcastAt"], errors="ignore")
+            if set(fields.columns) != set(expected):
+                raise ValueError(f"Unknown Bybit withdrawal columns: {list(fields.columns)}")
+            return fields[expected]
         # Safer check: explicitly test for None (not truthiness)
         if any(c.source_column_index is not None for c in self.contract.columns):
             cols = [

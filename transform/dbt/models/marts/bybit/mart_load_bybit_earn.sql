@@ -30,3 +30,5 @@ left join (
     group by coin
 ) as yield_agg on snap.asset = yield_agg.coin
 where snap.dbt_valid_to is null
+  -- Keep closed positions in the snapshot without counting past yield as a current asset.
+  and snap.wallet_balance > 0
