@@ -1,0 +1,27 @@
+version: 2
+sources:
+  - name: fns
+    schema: prod_raw
+    tables:
+      - name: items
+        identifier: fns_items
+models:
+  - name: stg_load_fns_items
+    columns:
+      - name: __load_key
+        data_tests: [not_null, unique]
+      - name: receipt_dttm
+        data_tests: [not_null]
+      - name: item_amt_rub
+        data_tests: [not_null]
+  - name: core_load_fns_items
+    columns:
+      - name: receipt_item_bk
+        data_tests: [not_null, unique]
+  - name: mart_load_fns_items
+    description: One row per fiscal line. Receipt timestamps retain the local time supplied by FNS.
+    columns:
+      - name: receipt_item_bk
+        data_tests: [not_null, unique]
+      - name: settled_item_amt_rub
+        description: Signed final goods value. Advances and prepayments are excluded.

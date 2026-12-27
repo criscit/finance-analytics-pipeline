@@ -128,7 +128,17 @@ def build_imart_models(context: AssetExecutionContext) -> Output[dict[str, Any]]
 
     context.log.info("Building integration_marts (imart) layer...")
 
-    # Build only the imart schema
+    from src.exchange_rates import refresh_exchange_rates
+
+    # Discover native movements before fetching missing reference prices.
+    subprocess.run(
+        ["dbt", "run", "--select", "imart_bind_transaction_legs", "--profiles-dir", profiles_dir],
+        cwd=DBT_DIR,
+        check=True,
+    )
+    added = refresh_exchange_rates(DUCKDB_PATH)
+    context.log.info("Added %d daily exchange rates", added)
+
     build_result = subprocess.run(
         [
             "dbt",

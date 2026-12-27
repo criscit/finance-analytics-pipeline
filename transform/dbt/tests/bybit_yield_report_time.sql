@@ -5,8 +5,9 @@ with expected as (
   where status = 'Success'
 ), actual as (
   select transacted_at, currency, amount_currency as amount
-  from {{ ref('imart_bind_transactions') }}
-  where platform_name = 'Bybit' and category = 'Yield'
+  from {{ ref('imart_bind_transaction_legs') }}
+  where platform_name = 'Bybit'
+    and category = 'Yield'
 )
 (select * from expected except all select * from actual)
 union all

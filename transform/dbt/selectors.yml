@@ -2,6 +2,20 @@
 # Centralized selectors for clean orchestration
 
 selectors:
+  - name: run_fns_items
+    definition:
+      union:
+        - method: fqn
+          value: fns_merchant_map
+        - method: fqn
+          value: transactions_column_map
+        - method: source
+          value: fns.items
+          children: true
+        - exclude:
+          - method: config.schema
+            value: integration_mart
+
   - name: run_ozon_transactions
     definition:
       union:

@@ -162,3 +162,4 @@ trash/
 
 # Analysis & reports (private)
 reports/
+!data/fns_sellers.csv

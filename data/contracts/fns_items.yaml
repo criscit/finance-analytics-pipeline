@@ -1,0 +1,28 @@
+version: 1.0.0
+dataset: fns_items
+description: One fiscal item per receipt line, including prepayments and refunds
+owner: finance-analytics-team
+domain: receipts
+source_system: FNS
+format: CSV
+encoding: utf-8
+delimiter: ","
+skip_header_rows: 0
+skip_footer_rows: 0
+target_table: {schema: prod_raw, name: fns_items}
+columns:
+  - {name: seller, type: varchar, nullable: false, source_column_index: 0}
+  - {name: inn, type: varchar, nullable: false, source_column_index: 1}
+  - {name: fiscal_drive, type: varchar, nullable: false, source_column_index: 2}
+  - {name: document, type: varchar, nullable: false, source_column_index: 3}
+  - {name: receipt_time, type: varchar, nullable: false, source_column_index: 4}
+  - {name: operation, type: varchar, nullable: false, source_column_index: 5}
+  - {name: receipt_total, type: varchar, nullable: false, source_column_index: 6}
+  - {name: prepaid, type: varchar, nullable: true, source_column_index: 7}
+  - {name: payment_type, type: varchar, nullable: true, source_column_index: 8}
+  - {name: line, type: varchar, nullable: false, source_column_index: 9}
+  - {name: product, type: varchar, nullable: true, source_column_index: 10}
+  - {name: quantity, type: varchar, nullable: true, source_column_index: 11}
+  - {name: unit, type: varchar, nullable: true, source_column_index: 12}
+  - {name: price, type: varchar, nullable: true, source_column_index: 13}
+  - {name: amount, type: varchar, nullable: false, source_column_index: 14}

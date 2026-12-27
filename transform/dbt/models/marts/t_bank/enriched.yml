@@ -1,0 +1,20 @@
+version: 2
+seeds:
+  - name: fns_merchant_map
+    columns:
+      - name: seller_inn
+        data_tests: [not_null, unique]
+      - name: bank_description
+        data_tests: [not_null]
+models:
+  - name: mart_load_t_bank_transactions_enriched
+    description: One row per matched fiscal item or unmatched successful T-Bank transaction.
+    columns:
+      - name: transaction_bk
+        data_tests: [not_null, unique]
+      - name: bank_transaction_bk
+        data_tests: [not_null]
+      - name: receipt_item_bk
+        data_tests: [unique]
+      - name: transaction_amt
+        data_tests: [not_null]

@@ -30,3 +30,8 @@ models:
 seeds:
   +schema: seed
   +delimiter: "\t"
+  finance_analytics_pipeline:
+    mappings:
+      fns_merchant_map:
+        +column_types:
+          seller_inn: varchar
