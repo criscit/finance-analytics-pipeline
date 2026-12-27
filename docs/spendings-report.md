@@ -32,8 +32,10 @@ both Drive exports.
 Run `make export-obsidian` after editing Sheets to refresh the vault independently.
 It reads both tabs together with read-only access. The destination is
 `FINANCE_OBSIDIAN_DIR_HOST`, normally `goals/Finance Reports/src/`. Assets becomes
-`assets.csv` and Spendings becomes `transactions.csv`. These copies preserve the
-sheet headers, row order, calculated values, manual entries and comments. Dates
+`assets.csv` and Spendings becomes `transactions.csv`. For Dataview, the vault
+export strips commas from every header, e.g. `Amount, RUB` becomes `Amount RUB`.
+The CSV delimiter stays a comma. The exporter preserves commas in cell values,
+row order, calculated values, manual entries and comments. Dates
 use ISO timestamps. The vault export applies no cutoff or archive rotation.
 
 ## Data flow
@@ -51,12 +53,28 @@ use ISO timestamps. The vault export applies no cutoff or archive rotation.
    USDT candle from Binance, KuCoin or OKX. Missing quotes fail the refresh
    before export. The cache retains each price source. Execution prices are
    unsuitable for this daily valuation.
-4. `prod_integration_mart.view_transactions` applies the description mapping
+4. `prod_integration_mart.view_transactions` applies the classification rules below
    and exposes DateTime, Platform Name, Category, SubCategory, Description,
    Amount RUB, Amount USD and Comment. Amounts retain full precision. Sheets
    displays two decimals. Manual rows and comments live in Sheets. A new
    export appends blank comments and leaves existing rows untouched.
    Before replacing the sheet, preserve its manual rows and annotations separately.
+
+## Category rules
+
+1. Edit the tab-separated [category mapping](../transform/dbt/seeds/mappings/seed_map_transaction_category.csv).
+   Dagster builds it as `prod_meta.map_transaction_category`. Each source name
+   has one English default. For example, Супермаркеты maps to Grocery and
+   Рестораны maps to Restaurants. Unmapped names pass through. A missing
+   category defaults to Uncategorized.
+2. `prod_meta.map_transaction_description` matches the original platform and
+   description. A nonempty category here takes priority. A supermarket purchase
+   with a Coffee override becomes Coffee. The description mapping also supplies
+   SubCategory and the edited description independently.
+
+Rebuild the integration mart after editing the mapping. The next Drive export
+includes the entire reporting period. Existing Sheets rows require a separate
+category update because the regular exporter only appends rows.
 
 ## Rebuild outside Dagster
 
@@ -68,7 +86,7 @@ does not request new quotes.
 export DUCKDB_PATH="$PWD/data/warehouse/analytics.duckdb"
 poetry run dbt run --project-dir transform/dbt --profiles-dir transform/dbt/profiles --select imart_bind_transaction_legs
 poetry run python -m src.exchange_rates
-poetry run dbt build --project-dir transform/dbt --profiles-dir transform/dbt/profiles --select imart_bind_transaction_legs imart_bind_transactions
+poetry run dbt build --project-dir transform/dbt --profiles-dir transform/dbt/profiles --select seed_map_transaction_category imart_bind_transaction_legs imart_bind_transactions
 ```
 
 ## Backlog

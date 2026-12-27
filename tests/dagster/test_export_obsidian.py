@@ -6,8 +6,36 @@ from unittest.mock import patch
 
 import pytest
 
-from orchestration.assets_export_obsidian import export_obsidian
+from orchestration.assets_export_obsidian import _write_tab, export_obsidian
 from orchestration.repo import defs
+
+
+def test_dataview_headers(tmp_path: Path) -> None:
+    """Strip every header comma while keeping CSV quoting and the original sheet data."""
+    header = [
+        "Amount, RUB",
+        "Amount, USD",
+        "Amount, Currency",
+        "Executed Rate, RUB",
+        "Close Rate, USD",
+        "APY, %",
+        "Other, custom, label",
+    ]
+    values = ["1,234", "Amount, USD", "BTC", "", "2.50", "3%", 'Text, "quoted"\nline']
+    path = tmp_path / "assets.csv"
+    _write_tab(path, [header, values])
+    assert header[0] == "Amount, RUB"
+    with path.open(newline="") as stream:
+        assert stream.readline().rstrip("\r\n").split(",") == [
+            "Amount RUB",
+            "Amount USD",
+            "Amount Currency",
+            "Executed Rate RUB",
+            "Close Rate USD",
+            "APY %",
+            "Other custom label",
+        ]
+        assert list(csv.reader(stream)) == [values]
 
 
 def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -20,7 +48,7 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("FINANCE_GOOGLE_SPREADSHEET_ID", "fake")
     assets = [["Type", "Amount", "Source"], ["Cash", 12.35, "Manual"]]
     history = [
-        ["DateTime", "Description", "Comment"],
+        ["DateTime", "Description, raw", "Comment"],
         [44927, "Edited,\ntext", "manual"],
         [],
         [46023.5, "Automatic"],
@@ -45,7 +73,7 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
                 assert list(csv.reader(stream)) == [assets[0], ["Cash", "12.35", "Manual"]]
             with (tmp_path / "transactions.csv").open(newline="") as stream:
                 assert list(csv.reader(stream)) == [
-                    history[0],
+                    ["DateTime", "Description raw", "Comment"],
                     ["2023-01-01 00:00:00", "Edited,\ntext", "manual"],
                     ["", "", ""],
                     ["2026-01-01 12:00:00", "Automatic", ""],

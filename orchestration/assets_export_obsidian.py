@@ -44,9 +44,12 @@ def _write_tab(path: Path, rows: list[list[Any]]) -> None:
     date_index = rows[0].index("DateTime") if "DateTime" in rows[0] else None
     with path.open("x", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        for values in rows:
+        for index, values in enumerate(rows):
             row = values + [""] * (width - len(values))
-            if date_index is not None and isinstance(row[date_index], int | float):
+            if index == 0:
+                # Dataview splits even quoted header fields at commas.
+                row = [str(label).replace(",", "") for label in row]
+            elif date_index is not None and isinstance(row[date_index], int | float):
                 seconds = round(row[date_index] * 86400)
                 row[date_index] = datetime(1899, 12, 30) + timedelta(seconds=seconds)
             writer.writerow(row)
