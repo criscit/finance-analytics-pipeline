@@ -1,0 +1,10 @@
+version: 2
+
+seeds:
+  - name: seed_map_transaction_category
+    description: English category defaults applied before platform and description overrides.
+    columns:
+      - name: category_raw
+        data_tests: [unique, not_null]
+      - name: category_new
+        data_tests: [not_null]

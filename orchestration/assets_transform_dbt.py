@@ -145,6 +145,7 @@ def build_imart_models(context: AssetExecutionContext) -> Output[dict[str, Any]]
             "build",
             "--select",
             "config.schema:integration_mart",
+            "seed_map_transaction_category",
             "--profiles-dir",
             profiles_dir,
         ],

@@ -32,6 +32,8 @@ seeds:
   +delimiter: "\t"
   finance_analytics_pipeline:
     mappings:
+      seed_map_transaction_category:
+        +schema: meta
       fns_merchant_map:
         +column_types:
           seller_inn: varchar

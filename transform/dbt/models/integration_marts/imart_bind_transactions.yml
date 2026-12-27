@@ -25,8 +25,9 @@ models:
           - not_null
 
       - name: category
-        description: Transaction category or type (Spot Trade, P2P Trade, Deposit, Withdrawal, etc.)
+        description: English category. Platform and description rules override category defaults.
         data_type: varchar(128)
+        data_tests: [not_null]
 
       - name: subcategory
         description: Spendings classification when mapped, otherwise null.

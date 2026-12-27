@@ -9,9 +9,18 @@
     ]
 ) }}
 
+with categorized as (
+  select
+    t.* exclude (category),
+    coalesce(c.category_new, nullif(trim(t.category), ''), 'Uncategorized') as category
+  from {{ ref('imart_bind_transaction_legs') }} t
+  left join {{ ref('seed_map_transaction_category') }} c
+    on c.category_raw = trim(replace(t.category, chr(160), ' '))
+)
+
 select
   t.transacted_at, t.platform_name,
-  coalesce(m.category_new, t.category) as category,
+  coalesce(nullif(trim(m.category_new), ''), t.category) as category,
   m.subcategory_new as subcategory,
   coalesce(m.description_new, t.description) as description,
   case when t.currency = 'RUB' then t.amount_currency
@@ -19,7 +28,7 @@ select
   case when t.currency = 'USD' then t.amount_currency
        else t.amount_currency * fx.rate_usd end::double as amount_usd,
   null::varchar as comment
-from {{ ref('imart_bind_transaction_legs') }} t
+from categorized t
 left join {{ source('valuation', 'dim_exchange_rate') }} fx
   on fx.rate_dt = t.transacted_at::date and fx.currency_cd = t.currency
 left join prod_meta.map_transaction_description m
