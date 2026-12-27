@@ -10,6 +10,11 @@ from src.google_sheets import GoogleSheetsTableManager, SourceFilterConfig
 
 # Source column index in the assets data (0-based): 13 = "Source" column
 ASSETS_SOURCE_COLUMN_INDEX = 13
+ASSETS_RUB_COLUMN_INDEX = 6
+ASSETS_RUB_FORMULA = (
+    "=IF(ISNUMBER(INDEX(H:H,ROW())),"
+    'ROUND(INDEX(H:H,ROW())*GOOGLEFINANCE("CURRENCY:USDRUB"),2),"")'
+)
 ASSETS_NUM_COLUMNS = 15  # 15 columns including Source
 
 
@@ -67,6 +72,9 @@ def export_assets_to_google_sheets(context: AssetExecutionContext) -> Output[dic
         padded_row = list(row)
         if len(padded_row) < ASSETS_NUM_COLUMNS:
             padded_row.extend([""] * (ASSETS_NUM_COLUMNS - len(padded_row)))
+        # Sheets evaluates this at the new row after each managed snapshot replacement.
+        if not padded_row[ASSETS_RUB_COLUMN_INDEX]:
+            padded_row[ASSETS_RUB_COLUMN_INDEX] = ASSETS_RUB_FORMULA
         padded_row[ASSETS_SOURCE_COLUMN_INDEX] = ASSETS_SOURCE_VALUE
         all_values.append(padded_row)
 
