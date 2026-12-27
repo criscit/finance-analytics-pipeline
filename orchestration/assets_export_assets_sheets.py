@@ -5,12 +5,11 @@ from typing import Any
 
 from dagster import AssetExecutionContext, Output, asset
 
-from src.duckdb_utils import read_assets_table_data_with_ordered_columns
+from src.duckdb_utils import ASSETS_SOURCE_VALUE, read_assets_table_data_with_ordered_columns
 from src.google_sheets import GoogleSheetsTableManager, SourceFilterConfig
 
 # Source column index in the assets data (0-based): 13 = "Source" column
 ASSETS_SOURCE_COLUMN_INDEX = 13
-ASSETS_SOURCE_VALUE = "finance-analytics-pipeline"
 ASSETS_NUM_COLUMNS = 15  # 15 columns including Source
 
 

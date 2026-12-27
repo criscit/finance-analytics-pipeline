@@ -1,10 +1,16 @@
 """DuckDB database utilities module."""
 
+import os
+from datetime import date
+from pathlib import Path
 from typing import Any
 
 import duckdb
+from dotenv import dotenv_values
 
 from src.utils import build_load_key_expr, qident, qtable
+
+ASSETS_SOURCE_VALUE = "finance-analytics-pipeline"
 
 
 def connect_readonly(db_path: str) -> duckdb.DuckDBPyConnection:
@@ -31,12 +37,28 @@ def read_table_data(
     return rows, cols
 
 
+def report_start_date() -> date:
+    """Resolve the inclusive start date shared by reports and annual rollover."""
+    key = "FINANCE_REPORT_START_DATE"
+    value = os.getenv(key)
+    if value is None:
+        value = dotenv_values(Path(__file__).resolve().parents[1] / ".env").get(key)
+    if not value:
+        raise ValueError(f"Set {key} in .env to the first report date (YYYY-MM-DD)")
+    return date.fromisoformat(value)
+
+
+def report_date_filter() -> str:
+    """Return one inclusive date predicate for both transaction exports."""
+    return f" where transacted_at >= date '{report_start_date().isoformat()}'"
+
+
 def read_table_data_with_ordered_columns_generic(
     db_path: str,
     schema: str,
     table: str,
     column_mapping: dict[str, str],
-    order_by: str | None = None,
+    transaction_report: bool = False,
 ) -> list[list[str]]:
     """
     Read table data with proper column ordering for Google Sheets using a custom column mapping.
@@ -46,7 +68,7 @@ def read_table_data_with_ordered_columns_generic(
         schema: Schema name
         table: Table name
         column_mapping: Dictionary mapping DuckDB column names to Google Sheets column names
-        order_by: Optional column name to sort results by (e.g., 'transacted_at')
+        transaction_report: Filter and sort movements by report timestamp.
 
     Returns:
         List of rows with properly ordered columns for Google Sheets
@@ -60,8 +82,9 @@ def read_table_data_with_ordered_columns_generic(
         raise ValueError(f"No matching columns found for table {qtable(schema, table)}")
 
     query = f"select {', '.join(select_columns)} from {qtable(schema, table)}"
-    if order_by:
-        query += f" order by {qident(order_by)}"
+    if transaction_report:
+        query += report_date_filter()
+        query += ' order by "transacted_at"'
 
     with connect_readonly(db_path) as con:
         rows = con.execute(query).fetchall()
@@ -82,7 +105,7 @@ def read_table_data_with_ordered_columns(db_path: str, schema: str, table: str) 
     """
     column_mapping = get_duckdb_to_sheets_column_mapping()
     return read_table_data_with_ordered_columns_generic(
-        db_path, schema, table, column_mapping, order_by="transacted_at"
+        db_path, schema, table, column_mapping, transaction_report=True
     )
 
 
@@ -96,7 +119,7 @@ def read_assets_table_data_with_ordered_columns(
 
 def convert_cell_value(value: Any) -> str:
     """Convert cell value to string for Google Sheets."""
-    from datetime import date, datetime
+    from datetime import datetime
 
     if value is None:
         return ""
@@ -145,14 +168,9 @@ def get_duckdb_to_sheets_column_mapping() -> dict[str, str]:
         "category": "Category",
         "subcategory": "SubCategory",
         "description": "Description",
-        "amount_currency": "Amount, Currency",
-        "currency": "Currency",
         "amount_rub": "Amount, RUB",
         "amount_usd": "Amount, USD",
-        "executed_rate_rub": "Executed Rate, RUB",
-        "executed_rate_usd": "Executed Rate, USD",
-        "close_rate_rub": "Close Rate, RUB",
-        "close_rate_usd": "Close Rate, USD",
+        "comment": "Comment",
     }
 
 

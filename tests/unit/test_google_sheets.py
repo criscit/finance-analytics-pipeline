@@ -2,6 +2,9 @@
 
 from unittest.mock import Mock, patch
 
+import pytest
+
+from src.duckdb_utils import get_ordered_columns_for_sheets
 from src.google_sheets import GoogleSheetsTableManager
 
 # Test constants
@@ -12,6 +15,31 @@ NEW_SHEET_ID = 789
 
 class TestGoogleSheetsTableManager:
     """Test cases for GoogleSheetsTableManager."""
+
+    @patch("src.google_sheets.Credentials")
+    @patch("src.google_sheets.build")
+    def test_existing_rows_use_serial_dates(self, build: Mock, credentials: Mock) -> None:
+        """A locale change cannot cause every historical row to be appended again."""
+        api = build.return_value.spreadsheets()
+        api.get.return_value.execute.return_value = {
+            "sheets": [
+                {
+                    "properties": {"title": "Spendings", "sheetId": EXISTING_SHEET_ID},
+                    "tables": [{"name": "Log", "tableId": "tbl"}],
+                }
+            ]
+        }
+        data = api.values().get.return_value.execute
+        data.return_value = {
+            "values": [get_ordered_columns_for_sheets(), [46027.73633101852, "T Bank"]]
+        }
+        manager = GoogleSheetsTableManager("test.json")
+        rows = manager.read_existing_data("id", "Spendings", "Log")
+        assert rows == [["2026-01-05 17:40:19", "T Bank"]]
+        assert api.values().get.call_args.kwargs["valueRenderOption"] == "UNFORMATTED_VALUE"
+        data.return_value = {"values": [get_ordered_columns_for_sheets(), ["?", "T Bank"]]}
+        with pytest.raises(ValueError, match="row 2"):
+            manager.read_existing_data("id", "Spendings", "Log")
 
     @patch("src.google_sheets.Credentials")
     @patch("src.google_sheets.build")

@@ -74,7 +74,7 @@ class SourceConfig:
     """Everything needed to fetch one source."""
 
     name: str
-    platform_name: str  # must match the platform label used in Results/transactions.csv
+    platform_name: str  # Must match the platform label in transactions.csv.
     url: str
     out_subdir: tuple[str, ...]
     login_markers: tuple[str, ...]  # URL substrings that indicate a login/auth page
@@ -338,15 +338,15 @@ def resolve_to_parse_root() -> Path:
     return resolve_finance_root() / "To Parse"
 
 
-def get_results_csv_cutoff(platform_name: str, finance_root: Path) -> datetime | None:
-    """Latest transaction timestamp for a platform from Results/transactions.csv."""
-    results_path = finance_root / "Results" / "transactions.csv"
+def get_results_csv_cutoff(platform_name: str) -> datetime | None:
+    """Read the latest platform timestamp from the active transaction report."""
+    results_path = resolve_finance_root() / "Results" / "transactions.csv"
     rows = _read_csv_rows(results_path)
     if not rows:
         return None
     return get_max_transaction_datetimes_by_platform(rows).get(platform_name)
 
 
-def get_source_cutoff(platform_name: str, finance_root: Path) -> datetime | None:
+def get_source_cutoff(platform_name: str) -> datetime | None:
     """Resolve the incremental cutoff for a source."""
-    return get_results_csv_cutoff(platform_name, finance_root)
+    return get_results_csv_cutoff(platform_name)

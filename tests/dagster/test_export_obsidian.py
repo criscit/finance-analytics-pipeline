@@ -1,0 +1,78 @@
+"""Exercise the Sheets mirror separately from DuckDB publishing."""
+
+import csv
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+
+from orchestration.assets_export_obsidian import export_obsidian
+from orchestration.repo import defs
+
+
+def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Preserve edits, empty cells, old dates and manual entries on each run."""
+    monkeypatch.setenv("FINANCE_OBSIDIAN_DIR", str(tmp_path))
+    monkeypatch.setenv("FINANCE_REPORT_START_DATE", "2026-01-01")
+    monkeypatch.setenv("FINANCE_ASSETS_GOOGLE_SHEET_NAME", "My Assets")
+    monkeypatch.setenv("FINANCE_HISTORY_GOOGLE_SHEET_NAME", "Spendings")
+    monkeypatch.setenv("GOOGLE_SA_JSON_PATH", "fake.json")
+    monkeypatch.setenv("FINANCE_GOOGLE_SPREADSHEET_ID", "fake")
+    assets = [["Type", "Amount", "Source"], ["Cash", 12.35, "Manual"]]
+    history = [
+        ["DateTime", "Description", "Comment"],
+        [44927, "Edited,\ntext", "manual"],
+        [],
+        [46023.5, "Automatic"],
+    ]
+    module = "orchestration.assets_export_obsidian"
+    with patch(f"{module}.Credentials"), patch(f"{module}.build") as build:
+        service = build.return_value.__enter__.return_value
+        read = service.spreadsheets.return_value.values.return_value.batchGet
+        read.return_value.execute.return_value = {
+            "valueRanges": [{"values": assets}, {"values": history}]
+        }
+        for _ in range(2):
+            (tmp_path / "assets.csv").write_text("stale")
+            export_obsidian(None)
+            read.assert_called_with(
+                spreadsheetId="fake",
+                ranges=["'My Assets'", "'Spendings'"],
+                valueRenderOption="UNFORMATTED_VALUE",
+                dateTimeRenderOption="SERIAL_NUMBER",
+            )
+            with (tmp_path / "assets.csv").open(newline="") as stream:
+                assert list(csv.reader(stream)) == [assets[0], ["Cash", "12.35", "Manual"]]
+            with (tmp_path / "transactions.csv").open(newline="") as stream:
+                assert list(csv.reader(stream)) == [
+                    history[0],
+                    ["2023-01-01 00:00:00", "Edited,\ntext", "manual"],
+                    ["", "", ""],
+                    ["2026-01-01 12:00:00", "Automatic", ""],
+                ]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["assets.csv", "transactions.csv"]
+
+
+def test_missing_tab_keeps_both_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Finish both reads and writes before publishing either file."""
+    monkeypatch.setenv("FINANCE_OBSIDIAN_DIR", str(tmp_path))
+    for name in ("transactions.csv", "assets.csv"):
+        (tmp_path / name).write_text("previous")
+    with (
+        patch("orchestration.assets_export_obsidian._read_tabs", return_value=[[["Type"]], []]),
+        pytest.raises(ValueError, match="header"),
+    ):
+        export_obsidian(None)
+    assert [p.read_text() for p in tmp_path.iterdir()] == ["previous", "previous"]
+
+
+def test_obsidian_dependencies() -> None:
+    """The standalone job reads Sheets only. Both pipelines wait for the writers."""
+    assert defs.get_job_def("export_obsidian").graph.node_names() == ["export_obsidian"]
+    for job in ("export_pipeline", "monthly_full_pipeline"):
+        graph = defs.get_job_def(job).graph
+        order = [node.name for node in graph.nodes_in_topological_order]
+        for upstream in ("export_assets_to_google_sheets", "export_to_google_sheets"):
+            assert order.index(upstream) < order.index("export_obsidian")
+        if job == "monthly_full_pipeline":
+            assert order.index("export_obsidian") < order.index("pipeline_maintenance")

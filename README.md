@@ -25,16 +25,56 @@ balances, you only need the snapshot files. A platform can still hold assets
 even if you made no trades this month.
 
 Check the latest `transacted_at` for each `platform_name` in
-`Results/transactions.csv` against your account history. Cover any missed months.
+`<FINANCE_DIR_HOST>/Results/transactions.csv` against your account history. Cover any missed months.
 Check each activity type separately because a recent deposit does not prove that
 the trade history is complete. See [statement formats](#transaction-history),
 [balance formats](#current-balances) and [excluded inputs](#inputs-outside-the-two-reports).
+
+## Selected FNS receipts
+
+Run `make scrape-fns` separately after `make fetch-install`. Sign in to
+«Мои чеки онлайн» in the project Chrome window if prompted. Edit
+`data/fns_sellers.csv` to choose sellers by exact cash register owner INN.
+The collector reads list pages from January 1, 2026 and requests item details
+only for matching receipts. It replaces `Scraped/FNS/items.csv` under the
+finance root after a complete run. The file has one row per fiscal item.
+The receipt total repeats on every line. Advance payments and final settlements
+may describe the same purchase. Keep these records separate from bank expenses
+until reconciled. This export does not run with `make monthly`.
+
+Run `make build-fns` to validate the saved CSV, archive it by content hash,
+replace `prod_raw.fns_items` and build `fns_items` in `prod_stg`, `prod_core`
+and `prod_mart`. Repeating the same snapshot skips raw ingestion.
+The job stops at mart and does not export to Sheets.
+
+Use `receipt_item_bk` for line identity and `receipt_bk` for receipt totals.
+`item_amt_rub` is the fiscal line value. Filter by `operation_kind` and
+`payment_stage` to inspect refunds, including refunds of prepayments.
+`settled_item_amt_rub` signs final purchases negative and final refunds positive.
+It excludes advances and prepayments, including their refunds, and measures
+goods value independently of when the bank processed the payment.
+
+### T-Bank receipt enrichment
+
+`prod_mart.t_bank_transactions_enriched` reads only the T-Bank and FNS core
+tables. The original bank mart remains available for reconciliation.
+Add exact bank descriptions by INN to the tab-separated
+`transform/dbt/seeds/mappings/fns_merchant_map.csv` and run `make build-fns`.
+The integration view reads the enriched mart directly.
+
+Purchases require a full settlement on the same Moscow calendar day.
+Refunds also accept a full prepayment return and a next-day bank credit.
+Only one-to-one matches with exact RUB totals and named items replace bank
+rows. The original timestamp and category apply to every line. Cashback is
+allocated by line value with the rounding remainder on the largest item.
+Use `bank_transaction_bk` to group lines back into a bank transaction.
+Previously exported rows in Sheets require separate reconciliation.
 
 ## Monthly marketplace collection
 
 After the one-time setup below, run **`make monthly`** from the project root.
 It starts a one-off Docker worker and runs the full job, including CSV and
-Google Sheets exports and archiving. No separate `make scrape` or `make up` is needed.
+Google Sheets exports, the Obsidian copies and archiving. No separate `make scrape` or `make up` is needed.
 
 On the Linux desktop, run `make fetch-install` and `make install-marketplace-socket`
 from the project root. Repeat the socket installation if the project or Poetry
@@ -113,16 +153,21 @@ the account before restarting. Clear `OZON_PIN_BACKEND` to disable autofill.
    you can leave unchanged sources alone. Finish copying or syncing before the run.
 3. [Run the build](#run-the-pipeline) and check the ingestion counts. Choose CSV only,
    CSV plus Sheets, or the full monthly job with archiving.
-4. Open `Results/transactions.csv` or `Results/assets.csv` under the same finance folder.
+4. Open `<FINANCE_DIR_HOST>/Results/transactions.csv` or `<FINANCE_DIR_HOST>/Results/assets.csv` in the reports folder.
    Check the platform, dates and amounts before running separate maintenance.
 
 **Example — update T-Bank spending.** If `FINANCE_DIR_HOST=/home/me/Finance`,
 save the original semicolon-separated statement as
 `/home/me/Finance/To Parse/Bank/T-Bank/transactions/2026-11.csv`.
-Run `build_finance_data_pipeline`, then `export_pipeline` for CSV and Sheets.
-Check the T Bank rows in `/home/me/Finance/Results/transactions.csv`.
+Run `build_finance_data_pipeline`, then `export_pipeline` for Drive, Sheets and Obsidian.
+Check the T Bank rows in `<FINANCE_DIR_HOST>/Results/transactions.csv`.
 
 ## Transaction history
+
+Set `FINANCE_REPORT_START_DATE` in `.env` to the first included date for
+transaction CSV and Sheets exports. DuckDB retains the full history. See the
+[Spendings report](docs/spendings-report.md) for currency conversion, manual
+comments and how to rebuild the report.
 
 Use the original export with its header and column order intact. CSV files use UTF-8.
 Click an export name for its exact column positions and parsing rules. A matching
@@ -188,8 +233,8 @@ can still show its previous balance in the combined report.
   use full snapshots. Put one complete v2 CSV per source in
   `To Parse/Marketplace/WB/transactions/` or `To Parse/Marketplace/Ozon/transactions/`
   and run `ingest_marketplace`. The selectors `run_wb_transactions` and
-  `run_ozon_transactions` rebuild staging, core and mart tables. Build
-  `imart_bind_transactions` after both marts pass. The unified export reads
+  `run_ozon_transactions` rebuild staging, core and mart tables. Run
+  `build_imart_models` after both marts pass to refresh rates. The unified export reads
   `prod_integration_mart.view_transactions` for banks, crypto, WB and Ozon.
   Marketplace rows use signed wallet amounts. Exclude internal transfers
   and top-ups when calculating spending. Balances use
@@ -205,11 +250,12 @@ select only the listed names in **Assets** and materialize them.
 | Goal | What to run, in order | Effect |
 |---|---|---|
 | Load new files and inspect the warehouse | `build_finance_data_pipeline` | Scans all three input trees, checks raw data, builds dbt models and checks marts. Leaves CSVs and Sheets unchanged. |
-| Update only the transactions CSV after the build | `build_imart_models` → `export_csv_snapshot` | Writes `Results/transactions.csv`. |
-| Update only the balances CSV after the build | `build_imart_models` → `export_assets_csv_snapshot` | Writes `Results/assets.csv`. |
-| Publish both CSVs and both Sheets after the build | `export_pipeline` | Rebuilds the combined views and publishes both reports. Requires Sheets access. |
+| Update only the transactions CSV after the build | `build_imart_models` → `export_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/transactions.csv`. |
+| Update only the balances CSV after the build | `build_imart_models` → `export_assets_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/assets.csv`. |
+| Publish both CSVs and both Sheets after the build | `export_pipeline` | Rebuilds the combined views, updates Drive and Sheets, then copies the tabs to Obsidian. |
+| Refresh the vault after editing Sheets | `make export-obsidian` | Runs the `export_obsidian` job alone. Reads both tabs and replaces the two vault files. |
 | Archive inputs after verification | `maintenance_pipeline` | Moves processed inputs into `Archive/` with the same folder structure. |
-| Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → both CSVs and Sheets → maintenance. |
+| Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → Drive and Sheets → Obsidian → maintenance. |
 
 **Before running maintenance**, check the contents of every `assets/` and `earn/`
 folder. Maintenance moves all files there, including snapshots skipped by ingestion.
@@ -235,8 +281,9 @@ Replace the job name with `export_pipeline` or `maintenance_pipeline` as needed.
 |---|---|
 | Files recognized | In the Dagster run, inspect `ingest_crypto`, `ingest_marketplace` and `ingest_bank` for ingested, skipped, unsupported and error counts. |
 | Correct model ran | In `build_dbt_models`, look for the selector matching the contract, e.g. `run_t_bank_transactions`. |
-| CSV contents | Check the latest `transacted_at` per platform or compare current balances with the source snapshot. Each CSV is rewritten from the full view. |
-| Previous export | Both reports write timestamped CSVs and JSON manifests with row counts under `Archive/Bank/Exports/YYYYMMDD/`. |
+| Drive CSV contents | Both files in `Results/` are complete DuckDB exports with native column names. Transactions use the configured start date. |
+| Previous export | Technical CSVs and manifests live in `<FINANCE_DIR_HOST>/Archive/Bank/Exports/YYYYMMDD/`. Annual transaction files stay in `Results/Archive/`. |
+| Obsidian | `<FINANCE_OBSIDIAN_DIR_HOST>/assets.csv` mirrors Assets and `transactions.csv` mirrors Spendings, including manual rows and evaluated formulas. Make edits in Sheets. |
 | Google Sheets | Transactions append only rows newer than each platform's latest timestamp already in the sheet. Assets replace rows tagged `finance-analytics-pipeline` when the export has data. |
 
 **Missing or stale data**
@@ -264,12 +311,15 @@ Replace the job name with `export_pipeline` or `maintenance_pipeline` as needed.
    Use forward slashes on Windows, e.g. `G:/Finance`. Keep
    `FINANCE_DATA_DIR_CONTAINER=/app/data/finance`. The two paths are the same
    folder on opposite sides of the [Docker mount](docker-compose.yml).
+   Create the vault directory and set `FINANCE_OBSIDIAN_DIR_HOST` to its path,
+   e.g. `../../../obsidian/goals/Finance Reports/src`. Compose mounts that
+   directory at `/app/obsidian`. Drive exports use the existing finance mount.
 3. For Sheets, put the service account JSON in `data/credentials/`, set
    `GOOGLE_SA_JSON_PATH` to its path under `/app/data/credentials/`, set
    `FINANCE_GOOGLE_SPREADSHEET_ID` and give the service account edit access.
    Configure the history tab and table via `FINANCE_HISTORY_GOOGLE_SHEET_NAME`
-   and `FINANCE_HISTORY_GOOGLE_TABLE_NAME`. The current Compose service uses
-   the default `Assets` tab and table. Keep credentials and `.env` out of Git.
+   and `FINANCE_HISTORY_GOOGLE_TABLE_NAME`. Configure the assets tab and table via
+   `FINANCE_ASSETS_GOOGLE_SHEET_NAME` and `FINANCE_ASSETS_GOOGLE_TABLE_NAME`. Keep credentials and `.env` out of Git.
 4. Run the following commands. Use `docker compose up -d` again after changing
    the environment or mounts so Compose can recreate the service.
 
@@ -294,7 +344,7 @@ can replace raw tables on fresh loads, and `data/raw/` is a Parquet cache.
 | Business rules or balances | [Core models](transform/dbt/models/core/), [snapshots](transform/dbt/snapshots/) and [marts](transform/dbt/models/marts/) |
 | Which sources appear in each report | [Integration views](transform/dbt/models/integration_marts/) |
 | Quality checks | [Dagster checks](orchestration/assets_quality_ge.py) and [Great Expectations setup](orchestration/quality_gx/) |
-| Output destinations and archiving | [CSV](orchestration/assets_export_csv.py), [transactions sheet](orchestration/assets_export_sheets.py), [assets sheet](orchestration/assets_export_assets_sheets.py) and [maintenance](orchestration/assets_maintenance.py) |
+| Output destinations and archiving | [CSV](orchestration/assets_export_csv.py), [transactions sheet](orchestration/assets_export_sheets.py), [assets sheet](orchestration/assets_export_assets_sheets.py), [Obsidian](orchestration/assets_export_obsidian.py) and [maintenance](orchestration/assets_maintenance.py) |
 
 For a new source, match the folder pair to the contract stem, e.g.
 `T-Bank/transactions` → `t_bank_transactions.yaml`. Add the source definition,

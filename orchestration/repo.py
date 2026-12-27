@@ -3,6 +3,7 @@ from dagster import AssetSelection, Definitions, ScheduleDefinition, define_asse
 
 from .assets_export_assets_sheets import export_assets_to_google_sheets
 from .assets_export_csv import export_assets_csv_snapshot, export_csv_snapshot
+from .assets_export_obsidian import export_obsidian
 from .assets_export_sheets import export_to_google_sheets
 from .assets_ingest import ingest_bank, ingest_crypto, ingest_marketplace
 from .assets_maintenance import pipeline_maintenance
@@ -26,6 +27,7 @@ all_assets = [
     export_assets_csv_snapshot,
     export_to_google_sheets,
     export_assets_to_google_sheets,
+    export_obsidian,
     pipeline_maintenance,
 ]
 
@@ -52,14 +54,21 @@ build_finance_data_pipeline = define_asset_job(
 # -------------------------
 export_pipeline = define_asset_job(
     name="export_pipeline",
-    description="Export pipeline: build imart layer and export data to CSV and Google Sheets",
+    description="Publish DuckDB reports to Drive and Sheets, then copy Sheets to Obsidian",
     selection=AssetSelection.assets(
         build_imart_models,
         export_csv_snapshot,
         export_assets_csv_snapshot,
         export_to_google_sheets,
         export_assets_to_google_sheets,
+        export_obsidian,
     ),
+)
+
+obsidian_job = define_asset_job(
+    name="export_obsidian",
+    description="Read the two current Google Sheets tabs and refresh the goals vault",
+    selection=AssetSelection.assets(export_obsidian),
 )
 
 # -------------------------
@@ -94,6 +103,7 @@ monthly_job = define_asset_job(
         export_assets_csv_snapshot,
         export_to_google_sheets,
         export_assets_to_google_sheets,
+        export_obsidian,
         pipeline_maintenance,
     ),
 )
@@ -108,6 +118,7 @@ defs = Definitions(
     jobs=[
         build_finance_data_pipeline,
         export_pipeline,
+        obsidian_job,
         maintenance_pipeline,
         monthly_job,
     ],

@@ -175,6 +175,7 @@ columns:
             assert "ingested" in result2.value  # type: ignore[attr-defined]
             assert "skipped" in result2.value  # type: ignore[attr-defined]
 
+    @patch.dict("os.environ", FINANCE_REPORT_START_DATE="2026-01-01")
     def test_csv_export_with_metadata(self) -> None:
         """Test CSV export with proper metadata generation."""
         with tempfile.TemporaryDirectory() as temp_dir:
@@ -185,26 +186,26 @@ columns:
             with duckdb.connect(str(db_path)) as con:
                 con.execute("CREATE SCHEMA IF NOT EXISTS prod_integration_mart")
                 con.execute(
-                    "CREATE TABLE prod_integration_mart.view_transactions (id INTEGER, name VARCHAR, amount DECIMAL)"
+                    "CREATE TABLE prod_integration_mart.view_transactions (transacted_at TIMESTAMP, name VARCHAR, amount DECIMAL)"
                 )
                 con.execute(
-                    "INSERT INTO prod_integration_mart.view_transactions VALUES (1, 'test1', 100.50), (2, 'test2', 200.75)"
+                    "INSERT INTO prod_integration_mart.view_transactions VALUES ('2026-01-01', 'test1', 100.50), ('2026-01-02', 'test2', 200.75)"
                 )
 
-            export_dir = temp_path / "finance" / "Archive" / "Bank" / "Exports"
-            results_dir = temp_path / "finance" / "Results"
+            results_dir = temp_path / "Results"
+            results_dir.mkdir()
+            export_dir = temp_path / "Archive/Bank/Exports"
 
             with (
                 patch("orchestration.assets_export_csv.DUCKDB_PATH", str(db_path)),
-                patch("orchestration.assets_export_csv.EXPORT_DIR", export_dir),
-                patch("orchestration.assets_export_csv.RESULTS_DIR", results_dir),
+                patch.dict("os.environ", FINANCE_DATA_DIR_CONTAINER=str(temp_path)),
                 patch(
                     "orchestration.assets_export_csv.FINANCE_HISTORY_EXPORT_TABLE",
                     "prod_integration_mart.view_transactions",
                 ),
             ):
                 # Test export
-                result = export_csv_snapshot()
+                result = export_csv_snapshot(None)
 
                 # Check return value
                 assert result.value["rows"] == TEST_DATA_ROWS_2  # type: ignore[attr-defined]

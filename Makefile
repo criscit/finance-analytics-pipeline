@@ -30,6 +30,17 @@ monthly: ## Scrape WB and Ozon, ingest, build, export to CSV and Sheets, then ar
 	systemctl --user start finance-marketplace.socket
 	docker compose run --rm --no-deps -T etl-dagster-dbt-worker dagster job execute -m orchestration.repo -j monthly_full_pipeline
 
+.PHONY: export-obsidian
+export-obsidian: ## Copy the current Assets and Spendings tabs into the goals vault
+	docker compose run --rm --no-deps -T etl-dagster-dbt-worker dagster job execute -m orchestration.repo -j export_obsidian
+
+.PHONY: scrape-fns build-fns
+build-fns: ## Load FNS receipt items and build through mart only
+	docker compose run --rm --no-deps -T -v "$(CURDIR)/data/fns_sellers.csv:/app/data/fns_sellers.csv:ro" etl-dagster-dbt-worker sh -ec 'python -m src.ingestion.fns && dbt build --project-dir transform/dbt --profiles-dir transform/dbt/profiles --selector run_fns_items'
+
+scrape-fns: ## Export selected FNS receipt items since 2026
+	poetry run python -m scripts.fetch.fns
+
 # Manual marketplace exports on the host
 .PHONY: scrape scrape-ozon scrape-wb install-marketplace-socket
 install-marketplace-socket: ## Enable local Chrome collection from Dagster on Linux

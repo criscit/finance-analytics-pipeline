@@ -10,9 +10,10 @@ from typing import Any
 import duckdb
 from dagster import AssetExecutionContext, MetadataValue, Output, asset
 
+from src.report_paths import snapshots_dir
+
 RAW_ROOT = Path(os.getenv("FINANCE_DATA_DIR_CONTAINER", "/app/data/finance"))
 DUCKDB_PATH = os.getenv("DUCKDB_PATH", "/app/data/warehouse/warehouse.duckdb")
-EXPORT_DIR = RAW_ROOT / "Archive" / "Bank" / "Exports"
 
 
 def _ensure_parent(path: Path) -> None:
@@ -114,13 +115,14 @@ def _handle_p2p_consolidation(
 
 def _cleanup_export_directory(context: AssetExecutionContext) -> dict[str, int]:
     """Clean up export directory keeping only the 10 most recent date folders."""
-    if not EXPORT_DIR.exists():
-        context.log.info("Export directory %s does not exist, skipping cleanup", EXPORT_DIR)
+    snapshots = snapshots_dir()
+    if not snapshots.exists():
+        context.log.info("Export directory %s does not exist, skipping cleanup", snapshots)
         return {"deleted_count": 0, "kept_count": 0}
 
     # Get all date folders (assuming they are named with date format like YYYYMMDD)
     date_folders = []
-    for item in EXPORT_DIR.iterdir():
+    for item in snapshots.iterdir():
         if item.is_dir():
             try:
                 # Try to parse as date to validate format
@@ -217,8 +219,7 @@ def _archive_assets_earn_folders(context: AssetExecutionContext, con: Any) -> li
     deps=[
         "export_csv_snapshot",
         "export_assets_csv_snapshot",
-        "export_to_google_sheets",
-        "export_assets_to_google_sheets",
+        "export_obsidian",
     ]
 )
 def pipeline_maintenance(context: AssetExecutionContext) -> Output[dict[str, Any]]:

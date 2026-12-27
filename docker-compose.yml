@@ -7,7 +7,12 @@ services:
     environment:
       - FINANCE_DIR_HOST=${FINANCE_DIR_HOST}
       - FINANCE_DATA_DIR_CONTAINER=${FINANCE_DATA_DIR_CONTAINER}
+      - FINANCE_OBSIDIAN_DIR=/app/obsidian
+      - FINANCE_ASSETS_EXPORT_TABLE=${FINANCE_ASSETS_EXPORT_TABLE:-prod_integration_mart.view_assets}
+      - FINANCE_ASSETS_GOOGLE_SHEET_NAME=${FINANCE_ASSETS_GOOGLE_SHEET_NAME:-Assets}
+      - FINANCE_ASSETS_GOOGLE_TABLE_NAME=${FINANCE_ASSETS_GOOGLE_TABLE_NAME:-Assets}
       - FINANCE_HISTORY_EXPORT_TABLE=${FINANCE_HISTORY_EXPORT_TABLE}
+      - FINANCE_REPORT_START_DATE=${FINANCE_REPORT_START_DATE:?Set FINANCE_REPORT_START_DATE in .env}
       - GOOGLE_SA_JSON_PATH=${GOOGLE_SA_JSON_PATH}
       - FINANCE_GOOGLE_SPREADSHEET_ID=${FINANCE_GOOGLE_SPREADSHEET_ID}
       - FINANCE_HISTORY_GOOGLE_SHEET_NAME=${FINANCE_HISTORY_GOOGLE_SHEET_NAME}
@@ -17,10 +22,17 @@ services:
       - DAGSTER_HOME_PATH=${DAGSTER_HOME_PATH}
       - DUCKDB_PATH=${DUCKDB_PATH}
     volumes:
-      # Inputs: mount host data directory to container
+      # Finance sources, Results and technical snapshots on Google Drive.
       - type: bind
         source: ${FINANCE_DIR_HOST}
         target: ${FINANCE_DATA_DIR_CONTAINER}
+
+      # Only the report folder is exposed to the worker.
+      - type: bind
+        source: ${FINANCE_OBSIDIAN_DIR_HOST:?Set FINANCE_OBSIDIAN_DIR_HOST in .env}
+        target: /app/obsidian
+        bind:
+          create_host_path: false
 
       # Project code & state
       - type: bind

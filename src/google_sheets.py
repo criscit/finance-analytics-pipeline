@@ -2,12 +2,15 @@
 
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import Any, ClassVar
 
 from google.oauth2.service_account import Credentials
 from googleapiclient.discovery import build
 
+from src.duckdb_utils import get_ordered_columns_for_sheets
 from src.logging_config import logger
+from src.utils import parse_date_string
 
 
 @dataclass
@@ -122,19 +125,12 @@ class GoogleSheetsTableManager:
                                 "sheetId": sheet_id,
                                 "startRowIndex": 0,
                                 "startColumnIndex": 0,
-                                "endColumnIndex": 13,
+                                "endColumnIndex": 8,
                             },
                             "columnProperties": [
                                 {
                                     "columnIndex": 0,
                                     "columnName": "DateTime",
-                                    "columnType": "DATE",
-                                    "format": {
-                                        "numberFormat": {
-                                            "type": "DATE_TIME",
-                                            "pattern": "yyyy-mm-dd hh:mm:ss",
-                                        }
-                                    },
                                 },
                                 {
                                     "columnIndex": 1,
@@ -168,73 +164,13 @@ class GoogleSheetsTableManager:
                                 },
                                 {
                                     "columnIndex": 5,
-                                    "columnName": "Amount, Currency",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {"type": "NUMBER", "pattern": "#,##0.00"}
-                                    },
-                                },
-                                {"columnIndex": 6, "columnName": "Currency", "columnType": "TEXT"},
-                                {
-                                    "columnIndex": 7,
                                     "columnName": "Amount, RUB",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {"type": "NUMBER", "pattern": "#,##0.00"}
-                                    },
                                 },
                                 {
-                                    "columnIndex": 8,
+                                    "columnIndex": 6,
                                     "columnName": "Amount, USD",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {"type": "NUMBER", "pattern": "#,##0.00"}
-                                    },
                                 },
-                                {
-                                    "columnIndex": 9,
-                                    "columnName": "Executed Rate, RUB",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {
-                                            "type": "NUMBER",
-                                            "pattern": "#,##0.000000",
-                                        }
-                                    },
-                                },
-                                {
-                                    "columnIndex": 10,
-                                    "columnName": "Executed Rate, USD",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {
-                                            "type": "NUMBER",
-                                            "pattern": "#,##0.000000",
-                                        }
-                                    },
-                                },
-                                {
-                                    "columnIndex": 11,
-                                    "columnName": "Close Rate, RUB",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {
-                                            "type": "NUMBER",
-                                            "pattern": "#,##0.000000",
-                                        }
-                                    },
-                                },
-                                {
-                                    "columnIndex": 12,
-                                    "columnName": "Close Rate, USD",
-                                    "columnType": "DOUBLE",
-                                    "format": {
-                                        "numberFormat": {
-                                            "type": "NUMBER",
-                                            "pattern": "#,##0.000000",
-                                        }
-                                    },
-                                },
+                                {"columnIndex": 7, "columnName": "Comment", "columnType": "TEXT"},
                             ],
                         }
                     }
@@ -256,9 +192,11 @@ class GoogleSheetsTableManager:
             logger.error("Error creating table structure: {}", e)
             raise
 
-    def _format_date_column(self, spreadsheet_id: str, sheet_id: int, updated_range: str) -> None:
+    def _format_transaction_rows(
+        self, spreadsheet_id: str, sheet_id: int, updated_range: str
+    ) -> None:
         """
-        Apply date formatting to column A for the updated range.
+        Format timestamps and reporting amounts for newly appended rows.
 
         Args:
             spreadsheet_id: The ID of the Google Spreadsheet
@@ -286,8 +224,10 @@ class GoogleSheetsTableManager:
                 start_row = int(start_match.group())
                 end_row = int(end_match.group())
 
-                # Apply date format to column A for the updated rows
-                # Row indices are 0-based in the API
+                formats = [
+                    (0, 1, "DATE_TIME", "yyyy-mm-dd hh:mm:ss"),
+                    (5, 7, "NUMBER", "#,##0.00"),
+                ]
                 format_request = {
                     "requests": [
                         {
@@ -296,20 +236,18 @@ class GoogleSheetsTableManager:
                                     "sheetId": sheet_id,
                                     "startRowIndex": start_row - 1,
                                     "endRowIndex": end_row,
-                                    "startColumnIndex": 0,
-                                    "endColumnIndex": 1,
+                                    "startColumnIndex": first,
+                                    "endColumnIndex": last,
                                 },
                                 "cell": {
                                     "userEnteredFormat": {
-                                        "numberFormat": {
-                                            "type": "DATE_TIME",
-                                            "pattern": "yyyy-mm-dd hh:mm:ss",
-                                        }
+                                        "numberFormat": {"type": kind, "pattern": pattern}
                                     }
                                 },
                                 "fields": "userEnteredFormat.numberFormat",
                             }
                         }
+                        for first, last, kind, pattern in formats
                     ]
                 }
 
@@ -317,9 +255,9 @@ class GoogleSheetsTableManager:
                     spreadsheetId=spreadsheet_id, body=format_request
                 ).execute()
 
-                logger.info("Applied date formatting to rows {} to {}", start_row, end_row)
+                logger.info("Applied transaction formatting to rows {} to {}", start_row, end_row)
         except Exception as e:
-            logger.warning("Could not apply date formatting: {}", e)
+            logger.warning("Could not apply transaction formatting: {}", e)
             # Don't raise - formatting is nice to have but not critical
 
     def read_existing_data(
@@ -359,12 +297,17 @@ class GoogleSheetsTableManager:
             if not actual_sheet_name:
                 raise Exception(f"Could not find sheet with ID {sheet_id}")
 
-            # Read all data from the sheet (13 columns: A-M)
-            range_name = f"{actual_sheet_name}!A:M"
+            # Read all data from the sheet (8 columns: A-H)
+            range_name = f"{actual_sheet_name}!A:H"
             result = (
                 self.sheets_service.spreadsheets()
                 .values()
-                .get(spreadsheetId=spreadsheet_id, range=range_name)
+                .get(
+                    spreadsheetId=spreadsheet_id,
+                    range=range_name,
+                    valueRenderOption="UNFORMATTED_VALUE",
+                    dateTimeRenderOption="SERIAL_NUMBER",
+                )
                 .execute()
             )
 
@@ -372,8 +315,20 @@ class GoogleSheetsTableManager:
             if not values:
                 return []
 
-            # Skip header row and return data rows
-            return values[1:] if len(values) > 1 else []
+            if values[0] != get_ordered_columns_for_sheets():
+                raise ValueError("Unexpected Spendings header. Check the report before appending.")
+            # Display formats depend on locale. A failed parse must not reset a watermark.
+            rows = []
+            for index, row in enumerate(values[1:], 2):
+                if not row:
+                    continue
+                if isinstance(row[0], float | int):
+                    instant = datetime(1899, 12, 30) + timedelta(seconds=round(row[0] * 86400))
+                    row[0] = instant.isoformat(sep=" ")
+                if parse_date_string(str(row[0])) is None:
+                    raise ValueError(f"Unrecognized transaction date in row {index}")
+                rows.append([str(value) for value in row])
+            return rows
 
         except Exception as e:
             logger.error("Error reading existing data: {}", e)
@@ -426,8 +381,8 @@ class GoogleSheetsTableManager:
             for row_data in sample_data:
                 values.append(row_data)
 
-            # Use append to add data to the end of the table (13 columns: A-M)
-            range_name = f"{actual_sheet_name}!A:M"
+            # Use append to add data to the end of the table (8 columns: A-H)
+            range_name = f"{actual_sheet_name}!A:H"
 
             body = {"values": values}
 
@@ -444,12 +399,11 @@ class GoogleSheetsTableManager:
                 .execute()
             )
 
-            # Apply date formatting to column A (Date column) for all data rows
             # Get the range of rows that were just appended
             updated_range = result.get("updates", {}).get("updatedRange", "")
             if updated_range:
                 # Format the date column (column A) with proper date format
-                self._format_date_column(spreadsheet_id, sheet_id, updated_range)
+                self._format_transaction_rows(spreadsheet_id, sheet_id, updated_range)
 
             logger.info("Appended {} rows of data to table '{}'", len(sample_data), table_name)
             return table_id
