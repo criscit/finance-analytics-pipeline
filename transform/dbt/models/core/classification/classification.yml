@@ -1,0 +1,25 @@
+version: 2
+sources:
+  - name: classification
+    schema: prod_meta
+    tables:
+      - name: map_transaction_description
+models:
+  - name: transaction_overrides
+    columns:
+      - name: movement_id
+        data_tests: [unique, not_null]
+      - name: category
+        data_tests: [not_null]
+      - name: expense_type
+        data_tests:
+          - accepted_values:
+              values: [Needs, Wants, Habits, Growth, Wealth, Internal]
+  - name: dim_transaction_category
+    columns:
+      - name: category
+        data_tests: [not_null]
+  - name: transaction_rules
+    columns:
+      - name: category
+        data_tests: [not_null]

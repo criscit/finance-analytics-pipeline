@@ -39,3 +39,16 @@ amount, currency and description supplies the original bank details on rebuild.
 Use `movement_id` in both transaction views for overrides. Its inputs are the
 source, business key (including the receipt item where applicable) and movement
 leg. Grouped Binance fills use fill key, time and coin. Keep the ID internal.
+
+## Shared mappings
+
+Run `poetry run python scripts/snapshot_transaction_labels.py SNAPSHOT DATABASE OUTPUT --since YYYY-MM-DD`
+once against the original Spendings JSON and matching warehouse. Keep the output
+as private `transaction_overrides.csv` beside DuckDB. Compare duplicate movements
+by displayed description and stop on ambiguity. Preserve intentional blanks.
+
+Build `transaction_overrides`, `dim_transaction_category` and `transaction_rules`.
+Movement overrides win, then repeated platform + source category + description,
+then existing platform + description mappings, then source category defaults.
+Conflicting top matches set `needs_review`. Infer an expense type only when all
+reviewed entries for the category pair agree on a nonblank type.
