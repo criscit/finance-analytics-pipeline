@@ -24,13 +24,17 @@ models:
         data_tests:
           - not_null
 
+      - name: expense_type
+        data_type: varchar
+        data_tests: [not_null]
+
       - name: category
         description: English category. Platform and description rules override category defaults.
         data_type: varchar(128)
         data_tests: [not_null]
 
       - name: subcategory
-        description: Spendings classification when mapped, otherwise null.
+        description: Spendings classification or NONE.
         data_type: varchar(128)
 
       - name: description

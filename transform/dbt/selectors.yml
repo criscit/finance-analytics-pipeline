@@ -2,6 +2,30 @@
 # Centralized selectors for clean orchestration
 
 selectors:
+  - name: build_reports
+    definition:
+      union:
+        - method: config.schema
+          value: integration_mart
+        - method: tag
+          value: reporting
+        - method: fqn
+          value: seed_map_transaction_category
+        - method: path
+          value: models/core/classification
+        - method: fqn
+          value: classification_priority
+
+  - name: run_t_invest
+    definition:
+      union:
+        - method: source
+          value: t_invest.snapshot
+          children: true
+        - exclude:
+            - method: config.schema
+              value: integration_mart
+
   - name: run_fns_items
     definition:
       union:
