@@ -89,3 +89,38 @@ def test_spendings_cutoff_and_comment(tmp_path: Path, monkeypatch: pytest.Monkey
     monkeypatch.setenv("FINANCE_REPORT_START_DATE", "not a date")
     with pytest.raises(ValueError):
         report_date_filter()
+
+
+def test_manual_rates_and_trades(tmp_path: Path) -> None:
+    """Preloaded rates prevent requests and a repeated import preserves the original rows."""
+    db = str(tmp_path / "manual.duckdb")
+    with duckdb.connect(db) as con:
+        con.execute("create schema prod_core")
+        con.execute("create schema prod_integration_mart")
+        con.execute(
+            "create table prod_integration_mart.view_transaction_legs "
+            "(transacted_at timestamp, currency varchar, reference_price_usd double)"
+        )
+        today = con.sql("select current_date").fetchone()[0]
+    rates = tmp_path / "manual_rates.csv"
+    rates.write_text(
+        f"rate_dt,currency_cd,rate_rub\n{today},USD,100\n2020-01-01,USD,80\n2020-01-02,USD,90\n2020-01-03,USD,110\n"
+    )
+    trades = tmp_path / "manual_fx_transactions.csv"
+    trades.write_text(
+        "trade_id,trade_dt,currency_cd,units,price_rub,fee_rub\n"
+        "a,2020-01-01,USD,10,,1\nb,2020-01-02,USD,5,90,0\nc,2020-01-03,USD,-12,110,2\n"
+    )
+    with patch("src.exchange_rates.urlopen", side_effect=AssertionError):
+        assert refresh_exchange_rates(db) == 8
+        rates.write_text(rates.read_text().replace(",80", ",88"))
+        assert refresh_exchange_rates(db) == 0
+        trades.write_text(trades.read_text().replace(",90,", ",99,"))
+        with pytest.raises(ValueError, match="conflicting"):
+            refresh_exchange_rates(db)
+    with duckdb.connect(db) as con:
+        assert con.sql("select count(*) from prod_core.manual_fx_transactions").fetchone() == (3,)
+        assert con.sql(
+            "select rate_rub,source_nm from prod_core.dim_exchange_rate "
+            "where currency_cd='USD' and rate_dt='2020-01-01'"
+        ).fetchone() == (80, "Manual")

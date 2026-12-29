@@ -3,7 +3,7 @@ version: 2
 models:
   - name: imart_bind_assets
     description: >
-      Integration mart for crypto assets and staking accounts across all platforms.
+      Integration mart for investment portfolios, crypto assets and staking accounts across all platforms.
       This view combines spot wallet holdings and earn/staking accounts from Binance, Bybit, and Telegram.
       Materialized as 'view_assets' for Google Sheets export.
     tags: [integration_marts, crypto, assets, bind, analytics]
@@ -23,56 +23,40 @@ models:
               values: ['Asset', 'Crypto APY']
 
       - name: platform_name
-        description: Platform identifier (Binance, Bybit, Telegram Wallet)
+        description: Platform identifier (Binance, Bybit, Walt, Walt APY, T-Invest)
         data_type: varchar(32)
         data_tests:
           - not_null
 
       - name: category
-        description: Asset category - 'Crypto' for spot holdings or 'Crypto APY' for staking/earn
+        description: Asset category for crypto holdings, yield products, investments and bank savings
         data_type: varchar(32)
         data_tests:
           - not_null
           - accepted_values:
-              values: ['Crypto', 'Crypto APY']
+              values: ['Crypto', 'Stablecoins', 'Stocks', 'Bonds', 'Funds', 'Gold', 'Other', 'Other Investments', 'Bank Earn']
 
       - name: description
         description: Detailed description including platform and asset name
         data_type: varchar(256)
 
       - name: amount_currency
-        description: Amount held in original currency
+        description: Units held, including individual securities and fund units for T-Invest
         data_type: double
 
       - name: currency
-        description: Currency code or crypto symbol (BTC, USDT, ETH, etc.)
+        description: Currency code, crypto symbol or security ticker
         data_type: varchar(16)
         data_tests:
           - not_null
 
       - name: amount_rub
-        description: Amount converted to RUB (where available)
+        description: Position value in RUB including accrued interest for bonds
         data_type: decimal(18,2)
 
       - name: amount_usd
         description: USD-equivalent value of the asset
         data_type: double
-
-      - name: executed_rate_rub
-        description: Exchange rate to RUB at execution time
-        data_type: decimal(18,6)
-
-      - name: executed_rate_usd
-        description: Exchange rate to USD at execution time
-        data_type: decimal(18,6)
-
-      - name: close_rate_rub
-        description: Closing exchange rate to RUB
-        data_type: decimal(18,6)
-
-      - name: close_rate_usd
-        description: Closing exchange rate to USD
-        data_type: decimal(18,6)
 
       - name: apy_pct
         description: Annual Percentage Yield for staking/earn accounts (null for spot holdings)

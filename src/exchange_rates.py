@@ -108,6 +108,117 @@ def market_close(symbol: str, day: date) -> tuple[float, str]:
     raise ValueError(f"No historical USD quote for {symbol} on {day}")
 
 
+def _manual_inputs(
+    con: duckdb.DuckDBPyConnection, directory: Path
+) -> dict[tuple[date, str], float]:
+    """Import immutable FX trades and stage daily RUB quotes before fetching missing rates."""
+    con.execute(
+        """
+        create table if not exists prod_core.manual_fx_transactions (
+            trade_id varchar primary key check (trim(trade_id) <> ''),
+            trade_dt date not null,
+            currency_cd varchar not null check (regexp_full_match(currency_cd, '[A-Z]{3}')
+                and currency_cd <> 'RUB'),
+            units decimal(28,10) not null check (units <> 0),
+            price_rub decimal(28,10) check (price_rub > 0),
+            fee_rub decimal(18,2) not null default 0 check (fee_rub >= 0)
+        )
+    """
+    )
+    trades = directory / "manual_fx_transactions.csv"
+    if trades.is_file():
+        con.execute(
+            """
+            create temp table incoming_fx as
+            select trade_id, trade_dt::date as trade_dt, upper(trim(currency_cd)) as currency_cd,
+                   units::decimal(28,10) as units, price_rub::decimal(28,10) as price_rub,
+                   coalesce(fee_rub::decimal(18,2), 0) as fee_rub
+            from read_csv(?, header=true, all_varchar=true, delim=',')
+        """,
+            [str(trades)],
+        )
+        if con.sql(
+            """
+            select trade_id from incoming_fx group by trade_id having count(*) > 1
+            union all
+            select i.trade_id from incoming_fx i join prod_core.manual_fx_transactions t
+              using (trade_id) where i is distinct from t
+        """
+        ).fetchone():
+            raise ValueError("Duplicate or conflicting manual FX trade_id")
+        con.execute(
+            "insert into prod_core.manual_fx_transactions select * from incoming_fx "
+            "on conflict do nothing"
+        )
+
+    path = directory / "manual_rates.csv"
+    quotes: dict[tuple[date, str], float] = {}
+    if path.is_file():
+        for day, raw_code, rub in con.execute(
+            """
+            select rate_dt::date, trim(currency_cd), rate_rub::double
+            from read_csv(?, header=true, all_varchar=true, delim=',')
+        """,
+            [str(path)],
+        ).fetchall():
+            if not day or not raw_code or not rub or not math.isfinite(rub) or rub <= 0:
+                raise ValueError("Invalid manual rate")
+            code = raw_code.upper() if raw_code.upper() in (*FIAT, "RUB") else raw_code
+            if code == "RUB" or (day, code) in quotes:
+                raise ValueError(f"Unexpected or duplicate manual rate for {code} on {day}")
+            quotes[day, code] = rub
+    return quotes
+
+
+def _required_rates(con: duckdb.DuckDBPyConnection) -> list[tuple[date, str, float | None]]:
+    needed = con.sql(
+        f"""
+        select transacted_at::date, currency,
+            case when count(distinct reference_price_usd) = 1 then min(reference_price_usd) end
+        from {LEGS} group by 1, 2
+        union all
+        select distinct trade_dt, 'USD', null from prod_core.manual_fx_transactions
+        union all
+        select distinct trade_dt, currency_cd, null from prod_core.manual_fx_transactions
+        where price_rub is null and currency_cd in ('USD','KGS')
+        union all
+        select current_date, currency_cd, null from prod_core.manual_fx_transactions
+        where currency_cd in ('USD','KGS') group by currency_cd having sum(units) > 0
+    """
+    ).fetchall()
+    if con.sql(
+        """select 1 from information_schema.tables
+        where table_schema = 'prod_mart' and table_name = 'bybit_p2p_trades'"""
+    ).fetchone():
+        needed.extend(
+            con.sql(
+                """
+            select distinct (executed_at_utc + interval '3 hours')::date, fiat_currency, null
+            from prod_mart.bybit_p2p_trades
+            union all select current_date, 'USD', null
+        """
+            ).fetchall()
+        )
+    if con.sql(
+        """
+        select 1 from information_schema.tables
+        where table_schema='prod_raw' and table_name='binance_transaction_history'
+    """
+    ).fetchone():
+        needed.extend(
+            con.sql(
+                """
+            select distinct (utc_time + interval '3 hours')::date, coin, null
+            from prod_raw.binance_transaction_history
+            where operation in ('Fee','Small Assets Exchange BNB','Cash Voucher Distribution',
+                                'Campaign Related Reward')
+               or (operation='Token Swap - Distribution' and coin='FDUSD' and account='Spot')
+        """
+            ).fetchall()
+        )
+    return needed
+
+
 def refresh_exchange_rates(db_path: str) -> int:
     """Load missing daily prices atomically. Repeated builds reuse stored prices."""
     if not Path(db_path).is_file():
@@ -120,13 +231,9 @@ def refresh_exchange_rates(db_path: str) -> int:
             quote_dt date not null, primary key(rate_dt, currency_cd)
         )"""
         )
-        needed = con.sql(
-            f"""
-            select transacted_at::date, currency,
-                case when count(distinct reference_price_usd) = 1 then min(reference_price_usd) end
-            from {LEGS} group by 1, 2
-        """
-        ).fetchall()
+        con.execute("begin")
+        manual = _manual_inputs(con, Path(db_path).parent)
+        needed = _required_rates(con)
         cached = {
             (d, code): p
             for d, code, p in con.sql(
@@ -134,22 +241,29 @@ def refresh_exchange_rates(db_path: str) -> int:
             ).fetchall()
         }
         pending = {(day, code): p for day, code, p in needed if (day, code) not in cached}
-        for day, _, _ in needed:
+        manual = {key: p for key, p in manual.items() if key not in cached}
+        pending.update(manual)
+        for day in {d for d, _, _ in needed} | {d for d, _ in manual}:
             for code in ("RUB", "USD"):
-                if (day, code) not in cached:
+                if (day, code) not in cached and (day, code) not in pending:
                     pending[day, code] = None
         if not pending:
+            con.execute("commit")
             return 0
+        cached.update(manual)
         quotes = {}
         for code, series in FIAT.items():
-            days = [d for d, curr in pending if curr == code]
+            days = [d for d, curr in pending if curr == code and (d, code) not in manual]
             if days:
                 quotes[code] = fiat_quotes(series, days)
                 cached.update({(d, code): p for d, (_, p) in quotes[code].items()})
         rows = []
         for (day, code), hint in pending.items():
             usd_rub = cached[day, "USD"]
-            if code in FIAT:
+            if (day, code) in manual:
+                rub = manual[day, code]
+                rows.append((day, code, rub, rub / usd_rub, "Manual", day))
+            elif code in FIAT:
                 effective, rub = quotes[code][day]
                 rows.append((day, code, rub, rub / usd_rub, "CBR", effective))
             elif code == "RUB":
@@ -157,7 +271,6 @@ def refresh_exchange_rates(db_path: str) -> int:
             else:
                 price, source = crypto_price(code, day, hint)
                 rows.append((day, code, price * usd_rub, price, source, day))
-        con.execute("begin")
         con.executemany(f"insert into {RATE_TABLE} values (?, ?, ?, ?, ?, ?)", rows)
         con.execute("commit")
         return len(rows)

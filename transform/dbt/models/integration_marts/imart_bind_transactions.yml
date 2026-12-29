@@ -73,6 +73,8 @@ sources:
     tables:
       - name: dim_exchange_rate
         description: Daily RUB and USD prices per unit, loaded by src.exchange_rates.
+      - name: manual_fx_transactions
+        description: Append-only manual currency trades imported by src.exchange_rates.
   - name: binance_statement
     schema: prod_raw
     tables:
