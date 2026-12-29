@@ -1,0 +1,14 @@
+version: 2
+models:
+  - name: mart_classified_transactions
+    columns:
+      - name: movement_id
+        data_tests: [unique, not_null]
+      - name: amount_rub
+        data_tests: [not_null]
+      - name: amount_usd
+        data_tests: [not_null]
+      - name: category
+        data_tests: [not_null]
+      - name: cash_flow_role
+        data_tests: [not_null]

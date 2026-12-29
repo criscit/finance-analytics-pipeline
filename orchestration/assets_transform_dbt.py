@@ -72,6 +72,7 @@ def build_dbt_models(
                 table_config["selector_nm"],
                 "--exclude",
                 "config.schema:integration_mart",
+                "tag:reporting",
                 "--profiles-dir",
                 profiles_dir,
             ],
@@ -129,10 +130,22 @@ def build_imart_models(context: AssetExecutionContext) -> Output[dict[str, Any]]
     context.log.info("Building integration_marts (imart) layer...")
 
     from src.exchange_rates import refresh_exchange_rates
+    from src.ingestion.binance_history import import_binance_history, statement_paths
+
+    inserted = import_binance_history(DUCKDB_PATH, statement_paths())
+    context.log.info("Added %d Binance statement rows", inserted)
 
     # Discover native movements before fetching missing reference prices.
     subprocess.run(
-        ["dbt", "run", "--select", "imart_bind_transaction_legs", "--profiles-dir", profiles_dir],
+        [
+            "dbt",
+            "run",
+            "--select",
+            "mart_native_movements",
+            "imart_bind_transaction_legs",
+            "--profiles-dir",
+            profiles_dir,
+        ],
         cwd=DBT_DIR,
         check=True,
     )
@@ -146,6 +159,10 @@ def build_imart_models(context: AssetExecutionContext) -> Output[dict[str, Any]]
             "--select",
             "config.schema:integration_mart",
             "seed_map_transaction_category",
+            "transaction_overrides",
+            "transaction_rules",
+            "dim_transaction_category",
+            "tag:reporting",
             "--profiles-dir",
             profiles_dir,
         ],
