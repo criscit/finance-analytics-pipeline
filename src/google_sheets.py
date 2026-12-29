@@ -3,6 +3,7 @@
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from itertools import pairwise
 from typing import Any, ClassVar
 
 from google.oauth2.service_account import Credentials
@@ -125,7 +126,7 @@ class GoogleSheetsTableManager:
                                 "sheetId": sheet_id,
                                 "startRowIndex": 0,
                                 "startColumnIndex": 0,
-                                "endColumnIndex": 8,
+                                "endColumnIndex": 9,
                             },
                             "columnProperties": [
                                 {
@@ -151,26 +152,31 @@ class GoogleSheetsTableManager:
                                         },
                                     },
                                 },
-                                {"columnIndex": 2, "columnName": "Category", "columnType": "TEXT"},
                                 {
-                                    "columnIndex": 3,
+                                    "columnIndex": 2,
+                                    "columnName": "Expense Type",
+                                    "columnType": "TEXT",
+                                },
+                                {"columnIndex": 3, "columnName": "Category", "columnType": "TEXT"},
+                                {
+                                    "columnIndex": 4,
                                     "columnName": "SubCategory",
                                     "columnType": "TEXT",
                                 },
                                 {
-                                    "columnIndex": 4,
+                                    "columnIndex": 5,
                                     "columnName": "Description",
                                     "columnType": "TEXT",
                                 },
                                 {
-                                    "columnIndex": 5,
+                                    "columnIndex": 6,
                                     "columnName": "Amount, RUB",
                                 },
                                 {
-                                    "columnIndex": 6,
+                                    "columnIndex": 7,
                                     "columnName": "Amount, USD",
                                 },
-                                {"columnIndex": 7, "columnName": "Comment", "columnType": "TEXT"},
+                                {"columnIndex": 8, "columnName": "Comment", "columnType": "TEXT"},
                             ],
                         }
                     }
@@ -193,7 +199,7 @@ class GoogleSheetsTableManager:
             raise
 
     def _format_transaction_rows(
-        self, spreadsheet_id: str, sheet_id: int, updated_range: str
+        self, spreadsheet_id: str, sheet_id: int, updated_range: str, rub_index: int = 5
     ) -> None:
         """
         Format timestamps and reporting amounts for newly appended rows.
@@ -226,7 +232,7 @@ class GoogleSheetsTableManager:
 
                 formats = [
                     (0, 1, "DATE_TIME", "yyyy-mm-dd hh:mm:ss"),
-                    (5, 7, "NUMBER", "#,##0.00"),
+                    (rub_index, rub_index + 2, "NUMBER", "#,##0.00"),
                 ]
                 format_request = {
                     "requests": [
@@ -297,8 +303,8 @@ class GoogleSheetsTableManager:
             if not actual_sheet_name:
                 raise Exception(f"Could not find sheet with ID {sheet_id}")
 
-            # Read all data from the sheet (8 columns: A-H)
-            range_name = f"{actual_sheet_name}!A:H"
+            title = actual_sheet_name.replace("'", "''")
+            range_name = f"'{title}'!A:I"
             result = (
                 self.sheets_service.spreadsheets()
                 .values()
@@ -334,6 +340,55 @@ class GoogleSheetsTableManager:
             logger.error("Error reading existing data: {}", e)
             raise
 
+    def _remove_empty_transaction_rows(
+        self, spreadsheet_id: str, sheet: dict[str, Any], table_id: str
+    ) -> None:
+        """Remove empty runs within the transaction table, including reserved trailing rows."""
+        table = next(t for t in sheet["tables"] if t["tableId"] == table_id)
+        bounds = table["range"]
+        props = sheet["properties"]
+        start = bounds.get("startRowIndex", 0) + 1  # Keep the header.
+        end = bounds.get("endRowIndex", props["gridProperties"]["rowCount"])
+        if end <= start:
+            return
+
+        # A row deletion affects every column. Preserve formulas, notes and side data.
+        title = props["title"].replace("'", "''")
+        api = self.sheets_service.spreadsheets()
+        result = api.get(
+            spreadsheetId=spreadsheet_id,
+            ranges=[f"'{title}'!{start + 1}:{end}"],
+            fields=(
+                "sheets(data(rowData(values(userEnteredValue,effectiveValue,note,"
+                "hyperlink,pivotTable,dataSourceTable))))"
+            ),
+        ).execute()
+        rows = result["sheets"][0]["data"][0].get("rowData", [])
+        # Sheets omits trailing empty rows from rowData.
+        occupied = [index for index, row in enumerate(rows, start) if any(row.get("values", []))]
+        requests = []
+        for previous, following in pairwise([start - 1, *occupied, end]):
+            if following == previous + 1:
+                continue
+            requests.append(
+                {
+                    "deleteDimension": {
+                        "range": {
+                            "sheetId": props["sheetId"],
+                            "dimension": "ROWS",
+                            "startIndex": previous + 1,
+                            "endIndex": following,
+                        }
+                    }
+                }
+            )
+        if requests:
+            # Deleting bottom-up keeps the original row indices valid.
+            api.batchUpdate(
+                spreadsheetId=spreadsheet_id, body={"requests": requests[::-1]}
+            ).execute()
+            logger.info("Removed {} empty transaction rows", end - start - len(occupied))
+
     def append_rows(
         self, spreadsheet_id: str, sheet_name: str, table_name: str, sample_data: list[list[Any]]
     ) -> str:
@@ -363,28 +418,23 @@ class GoogleSheetsTableManager:
                 table_id = self.create_table(spreadsheet_id, sheet_id, table_name)
                 logger.info("Created new table '{}' with ID: {}", table_name, table_id)
 
-            # Get the sheet name for appending data
+            # Sheets appends below the entire formatted table, including unused rows.
             spreadsheet = (
                 self.sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
             )
-            actual_sheet_name = None
-            for sheet in spreadsheet.get("sheets", []):
-                if sheet["properties"]["sheetId"] == sheet_id:
-                    actual_sheet_name = sheet["properties"]["title"]
-                    break
-
-            if not actual_sheet_name:
-                raise Exception(f"Could not find sheet with ID {sheet_id}")
-
-            # Convert data to the format expected by Google Sheets API
-            values = []
-            for row_data in sample_data:
-                values.append(row_data)
-
-            # Use append to add data to the end of the table (8 columns: A-H)
-            range_name = f"{actual_sheet_name}!A:H"
-
-            body = {"values": values}
+            target = next(
+                s for s in spreadsheet["sheets"] if s["properties"]["sheetId"] == sheet_id
+            )
+            table = next(t for t in target["tables"] if t["tableId"] == table_id)
+            columns = [column["columnName"] for column in table["columnProperties"]]
+            if columns != get_ordered_columns_for_sheets() or any(
+                len(row) != len(columns) for row in sample_data
+            ):
+                raise ValueError("Unexpected Spendings columns")
+            self._remove_empty_transaction_rows(spreadsheet_id, target, table_id)
+            title = target["properties"]["title"].replace("'", "''")
+            range_name = f"'{title}'!A:{chr(64 + len(columns))}"
+            body = {"values": sample_data}
 
             result = (
                 self.sheets_service.spreadsheets()
@@ -403,7 +453,9 @@ class GoogleSheetsTableManager:
             updated_range = result.get("updates", {}).get("updatedRange", "")
             if updated_range:
                 # Format the date column (column A) with proper date format
-                self._format_transaction_rows(spreadsheet_id, sheet_id, updated_range)
+                self._format_transaction_rows(
+                    spreadsheet_id, sheet_id, updated_range, columns.index("Amount, RUB")
+                )
 
             logger.info("Appended {} rows of data to table '{}'", len(sample_data), table_name)
             return table_id

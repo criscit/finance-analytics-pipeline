@@ -61,6 +61,7 @@ class TestDuckDBUtils:
         expected = [
             "DateTime",
             "Platform Name",
+            "Expense Type",
             "Category",
             "SubCategory",
             "Description",
@@ -76,6 +77,7 @@ class TestDuckDBUtils:
         expected = {
             "transacted_at": "DateTime",
             "platform_name": "Platform Name",
+            "expense_type": "Expense Type",
             "category": "Category",
             "subcategory": "SubCategory",
             "description": "Description",
@@ -104,8 +106,8 @@ class TestDuckDBUtils:
 
         result = prepare_ordered_data_for_sheets("test.db", "schema", "transactions", rows, cols)
 
-        # Should include all 8 expected columns with missing ones as empty
-        assert len(result[0]) == 8  # Header row
+        # Should include all 9 expected columns with missing ones as empty
+        assert len(result[0]) == 9  # Header row
         assert result[0][0] == "DateTime"
         assert result[0][1] == "Platform Name"
         assert result[1][0] == "2025-01-15"
@@ -119,12 +121,12 @@ class TestDuckDBUtils:
 
         result = prepare_ordered_data_for_sheets("test.db", "schema", "transactions", rows, cols)
 
-        # Should include all 8 expected columns with missing ones as empty
-        assert len(result[0]) == 8  # Header row
+        # Should include all 9 expected columns with missing ones as empty
+        assert len(result[0]) == 9  # Header row
         assert result[1][0] == "2025-01-15"
         assert result[1][1] == "T Bank"
-        assert result[1][2] == ""  # category - missing
-        assert result[1][5] == "45.5"  # amount_rub
+        assert result[1][3] == ""  # category - missing
+        assert result[1][6] == "45.5"  # amount_rub
 
     def test_prepare_ordered_data_for_sheets_extra_columns(self) -> None:
         """Test preparing ordered data with extra DuckDB columns not in mapping."""
@@ -132,6 +134,7 @@ class TestDuckDBUtils:
             (
                 "2025-01-15",
                 "T Bank",
+                "Needs",
                 "Food",
                 "Grocery",
                 45.50,
@@ -144,6 +147,7 @@ class TestDuckDBUtils:
         cols = [
             "transacted_at",
             "platform_name",
+            "expense_type",
             "category",
             "description",
             "amount_rub",
@@ -154,11 +158,11 @@ class TestDuckDBUtils:
 
         result = prepare_ordered_data_for_sheets("test.db", "schema", "transactions", rows, cols)
 
-        # Should include all 8 expected columns, extra columns ignored
-        assert len(result[0]) == 8  # Header row
+        # Should include all 9 expected columns, extra columns ignored
+        assert len(result[0]) == 9  # Header row
         assert result[1][0] == "2025-01-15"
         assert result[1][1] == "T Bank"
-        assert result[1][2] == "Food"
+        assert result[1][3] == "Food"
 
     def test_prepare_ordered_data_for_sheets_date_conversion(self) -> None:
         """Test that date values are properly converted in ordered export."""
@@ -176,8 +180,8 @@ class TestDuckDBUtils:
 
         result = prepare_ordered_data_for_sheets("test.db", "schema", "transactions", rows, cols)
 
-        # Should include all 8 expected columns
-        assert len(result[0]) == 8  # Header row
+        # Should include all 9 expected columns
+        assert len(result[0]) == 9  # Header row
         assert result[1][0] == "2025-01-15"  # Date properly converted
 
     @patch.dict("os.environ", FINANCE_REPORT_START_DATE="2025-01-15")
@@ -188,11 +192,12 @@ class TestDuckDBUtils:
         mock_con = Mock()
         mock_connect.return_value.__enter__.return_value = mock_con
 
-        # Mock the execute result (8 columns matching the new structure)
+        # Mock the execute result (9 columns matching the new structure)
         mock_rows = [
             (
                 "2025-01-15",
                 "T Bank",
+                "Needs",
                 "Food",
                 None,
                 "Grocery Store",
@@ -203,6 +208,7 @@ class TestDuckDBUtils:
             (
                 "2025-01-16",
                 "Bybit",
+                "Needs",
                 "Transport",
                 None,
                 "Taxi Ride",
@@ -229,7 +235,7 @@ class TestDuckDBUtils:
         assert '"subcategory" as "SubCategory"' in query
         assert '"description" as "Description"' in query
         assert '"comment" as "Comment"' in query
-        assert len(result[0]) == 8
+        assert len(result[0]) == 9
         assert result[0][-1] == ""
         assert '"amount_rub" as "Amount, RUB"' in query
         assert '"amount_usd" as "Amount, USD"' in query

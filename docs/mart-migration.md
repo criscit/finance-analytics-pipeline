@@ -52,3 +52,16 @@ Movement overrides win, then repeated platform + source category + description,
 then existing platform + description mappings, then source category defaults.
 Conflicting top matches set `needs_review`. Infer an expense type only when all
 reviewed entries for the category pair agree on a nonblank type.
+
+## Publishing
+
+Run the native movement and transaction leg views before refreshing exchange
+rates, then build the `build_reports` selector. The reporting mart displays
+`NONE` for blank Expense Type, Category and SubCategory, including manual rows.
+Retain nullable labels in core for default inference.
+
+Keep the private `spendings-*.json` ledger beside DuckDB. The first export
+matches visible timestamps, platforms and signed amounts with multiplicity.
+Subsequent runs check published IDs before adding late arrivals. Review changed
+amounts or missing published rows before retrying. Existing annotations stay
+in Sheets. The movement ID is never appended as a tenth visible column.

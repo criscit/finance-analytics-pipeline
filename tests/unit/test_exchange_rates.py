@@ -79,12 +79,12 @@ def test_spendings_cutoff_and_comment(tmp_path: Path, monkeypatch: pytest.Monkey
     with duckdb.connect(db) as con:
         con.execute(
             """create table report as select t::timestamp as transacted_at,
-            platform_name, 'Food' as category, null as subcategory, 'Lunch' as description,
+            platform_name, 'Needs' as expense_type, 'Food' as category, 'NONE' as subcategory, 'Lunch' as description,
             -80 as amount_rub, -1 as amount_usd, 'manual' as comment
             from (values ('2025-12-31 23:59:59', 'Old'), ('2026-01-01', 'New')) v(t,platform_name)"""
         )
     assert read_table_data_with_ordered_columns(db, "main", "report") == [
-        ["2026-01-01 00:00:00", "New", "Food", "", "Lunch", "-80", "-1", "manual"]
+        ["2026-01-01 00:00:00", "New", "Needs", "Food", "NONE", "Lunch", "-80", "-1", "manual"]
     ]
     monkeypatch.setenv("FINANCE_REPORT_START_DATE", "not a date")
     with pytest.raises(ValueError):

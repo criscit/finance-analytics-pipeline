@@ -5,17 +5,21 @@ from typing import Any
 
 from dagster import AssetExecutionContext, Output, asset
 
-from src.duckdb_utils import ASSETS_SOURCE_VALUE, read_assets_table_data_with_ordered_columns
+from src.duckdb_utils import (
+    ASSETS_SOURCE_VALUE,
+    get_ordered_columns_for_assets_sheets,
+    read_assets_table_data_with_ordered_columns,
+)
 from src.google_sheets import GoogleSheetsTableManager, SourceFilterConfig
 
-# Source column index in the assets data (0-based): 13 = "Source" column
-ASSETS_SOURCE_COLUMN_INDEX = 13
+ASSETS_COLUMNS = get_ordered_columns_for_assets_sheets()
+ASSETS_SOURCE_COLUMN_INDEX = ASSETS_COLUMNS.index("Source")
 ASSETS_RUB_COLUMN_INDEX = 6
 ASSETS_RUB_FORMULA = (
     "=IF(ISNUMBER(INDEX(H:H,ROW())),"
     'ROUND(INDEX(H:H,ROW())*GOOGLEFINANCE("CURRENCY:USDRUB"),2),"")'
 )
-ASSETS_NUM_COLUMNS = 15  # 15 columns including Source
+ASSETS_NUM_COLUMNS = len(ASSETS_COLUMNS)
 
 
 def load_runtime_config() -> dict[str, Any]:
@@ -83,6 +87,18 @@ def export_assets_to_google_sheets(context: AssetExecutionContext) -> Output[dic
         return Output({"exported": 0}, metadata={"exported": 0})
 
     context.log.info("Found %d assets rows to export", len(all_values))
+
+    # Verify the schema before deleting any managed rows.
+    title = cfg["google_sheet_name"].replace("'", "''")
+    header = (
+        sheets_manager.sheets_service.spreadsheets()
+        .values()
+        .get(spreadsheetId=cfg["google_spreadsheet_id"], range=f"'{title}'!1:1")
+        .execute()
+        .get("values", [])
+    )
+    if header != [ASSETS_COLUMNS]:
+        raise ValueError("Unexpected Assets header. Check the 11-column layout before export.")
 
     # Delete existing rows with our source and insert new data
     source_filter = SourceFilterConfig(

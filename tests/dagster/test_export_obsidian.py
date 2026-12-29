@@ -4,6 +4,7 @@ import csv
 from pathlib import Path
 from unittest.mock import patch
 
+import duckdb
 import pytest
 
 from orchestration.assets_export_obsidian import _write_tab, export_obsidian
@@ -46,6 +47,14 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setenv("FINANCE_HISTORY_GOOGLE_SHEET_NAME", "Spendings")
     monkeypatch.setenv("GOOGLE_SA_JSON_PATH", "fake.json")
     monkeypatch.setenv("FINANCE_GOOGLE_SPREADSHEET_ID", "fake")
+    db = tmp_path / "test.duckdb"
+    monkeypatch.setenv("DUCKDB_PATH", str(db))
+    with duckdb.connect(str(db)) as con:
+        con.execute("create schema prod_integration_mart")
+        con.execute(
+            "create view prod_integration_mart.view_pnl_events as select 'Crypto' as portfolio, "
+            "'BTC' as instrument, 1 as seq, 'private' as event_id, date '2026-01-02' as transacted_at"
+        )
     assets = [["Type", "Amount", "Source"], ["Cash", 12.35, "Manual"]]
     history = [
         ["DateTime", "Description, raw", "Comment"],
@@ -75,10 +84,17 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
                 assert list(csv.reader(stream)) == [
                     ["DateTime", "Description raw", "Comment"],
                     ["2023-01-01 00:00:00", "Edited,\ntext", "manual"],
-                    ["", "", ""],
                     ["2026-01-01 12:00:00", "Automatic", ""],
                 ]
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["assets.csv", "transactions.csv"]
+    assert (tmp_path / "pnl_events.csv").read_text().splitlines() == [
+        "portfolio,instrument,seq,transacted_at",
+        "Crypto,BTC,1,2026-01-02",
+    ]
+    assert {p.name for p in tmp_path.glob("*.csv")} == {
+        "assets.csv",
+        "transactions.csv",
+        "pnl_events.csv",
+    }
 
 
 def test_missing_tab_keeps_both_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -95,7 +111,7 @@ def test_missing_tab_keeps_both_files(tmp_path: Path, monkeypatch: pytest.Monkey
 
 
 def test_obsidian_dependencies() -> None:
-    """The standalone job reads Sheets only. Both pipelines wait for the writers."""
+    """The standalone job reads the existing reports. Both pipelines wait for the writers."""
     assert defs.get_job_def("export_obsidian").graph.node_names() == ["export_obsidian"]
     for job in ("export_pipeline", "monthly_full_pipeline"):
         graph = defs.get_job_def(job).graph
