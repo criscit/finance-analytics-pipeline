@@ -11,8 +11,7 @@ models:
   - t_bank
   - analytics
   meta:
-    materialization: incremental
-    incremental_strategy: delete+insert
+    materialization: table
     unique_key: transaction_bk
   columns:
   - name: transaction_bk

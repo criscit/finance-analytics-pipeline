@@ -1,0 +1,41 @@
+# Mart migration
+
+Work on `dev`. Run each step in order against a private copy of DuckDB.
+Keep account data, personal rules and Sheets snapshots outside Git.
+
+1. **Reconcile history.** Snapshot Spendings, Assets, existing description rules
+   and report views. Compare the same dates by source, preserve duplicates and
+   record manual rows and unresolved differences.
+2. **Identify movements.** Keep stable source IDs through every mart. Include the
+   leg or receipt item in the key. Verify uniqueness and stability on reruns.
+3. **Build shared mappings.** Define category and optional subcategory pairs with
+   nullable default expense types. Match source operations and descriptions by
+   priority. Apply private overrides by movement ID first. Flag ties for review.
+4. **Build transaction marts.** Load native movements, refresh exchange rates,
+   then classify and value each movement in RUB and USD. Reuse dbt logic across
+   sources. Keep cash flow roles separate from expense types.
+5. **Move Assets and P&L calculations into marts.** Map instruments by platform,
+   account type and ticker. Reconcile positions, accrued interest and fees.
+6. **Simplify integration views.** Only project named columns and combine
+   compatible marts with `UNION ALL`. Move joins, rules and DDL upstream.
+   Update Dagster dependencies and dbt selectors together.
+7. **Switch exports.** Remove classification from Python. Preserve the nine
+   Spendings columns, comments and manual entries. Use stable IDs for corrections
+   and late arrivals. Preview the diff before publishing.
+
+Before switching, compare row multiplicities, native amounts, RUB/USD totals,
+manual classifications and P&L by source and month. Run the export twice on a
+copy and verify that the second run produces no changes. Restore the previous
+views and snapshots if reconciliation fails.
+
+## History and movement IDs
+
+Keep the private `t_bank_recovery.csv` beside DuckDB when migrating or rebuilding.
+Without it, only statement history is loaded. Use Moscow wall time, category_nm,
+description, signed transaction_amt and transaction_currency_cd. Retain source_file,
+source_line and source_sha256 for audit. A successful statement row matching time,
+amount, currency and description supplies the original bank details on rebuild.
+
+Use `movement_id` in both transaction views for overrides. Its inputs are the
+source, business key (including the receipt item where applicable) and movement
+leg. Grouped Binance fills use fill key, time and coin. Keep the ID internal.

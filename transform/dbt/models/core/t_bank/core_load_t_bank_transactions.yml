@@ -3,12 +3,11 @@ version: 2
 models:
   - name: core_load_t_bank_transactions
     description: >
-      Core fact table for bank transactions with business key and incremental processing.
+      Bank history including optional archived movements missing from statements.
       This table contains the main transaction data with a composite business key for deduplication.
     tags: [core, t_bank, fact]
     meta:
-      materialization: incremental
-      incremental_strategy: delete+insert
+      materialization: table
       unique_key: transaction_bk
 
     columns:

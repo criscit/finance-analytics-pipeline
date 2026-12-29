@@ -1,7 +1,4 @@
-{{ config(
-    materialized='incremental',
-    unique_key='transaction_bk'
-) }}
+{{ config(materialized='table') }}
 
 select
   transaction_bk,
@@ -16,15 +13,3 @@ from
   {{ ref('core_load_t_bank_transactions') }}
 where
   status_nm = 'OK'
-
-{% if is_incremental() %}
-  and processed_at >= (
-    select
-      coalesce(max(processed_at), '1900-01-02'::timestamp) - interval '1 day'
-    from
-      {{ this }}
-  )
-  and transaction_bk not in (
-    select transaction_bk from {{ this }}
-  )
-{% endif %}
