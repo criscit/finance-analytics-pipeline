@@ -54,8 +54,10 @@ by displayed description and stop on ambiguity. Preserve intentional blanks.
 Build `transaction_overrides`, `dim_transaction_category` and `transaction_rules`.
 Movement overrides win, then repeated platform + source category + description,
 then existing platform + description mappings, then source category defaults.
-Conflicting top matches set `needs_review`. Infer an expense type only when all
-reviewed entries for the category pair agree on a nonblank type.
+Conflicting top matches set `needs_review`. For a known subcategory, infer the
+expense type from a single distinct reviewed type for that pair. Ignore blank
+types when counting votes. Keep conflicting pairs open for review.
+Use `Wealth` for Income and Crypto Yield, and `Needs` for Grocery Supermarket.
 
 ## Publishing
 
