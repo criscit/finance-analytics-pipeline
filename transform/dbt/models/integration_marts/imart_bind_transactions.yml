@@ -3,7 +3,7 @@ version: 2
 models:
   - name: imart_bind_transactions
     description: >
-      Unified transactions from banks, crypto platforms, WB and Ozon.
+      Unified transactions from banks, crypto platforms, T-Invest, WB and Ozon.
       Each marketplace line carries its allocated wallet movement, including refunds and top-ups.
       Materialized as 'view_transactions' for Google Sheets export.
     tags: [integration_marts, transactions, bind, analytics]
@@ -19,7 +19,7 @@ models:
         data_type: timestamp
 
       - name: platform_name
-        description: Platform identifier (T Bank, BakAi Bank, Binance, Bybit, Telegram Wallet, WB, Ozon)
+        description: Platform identifier (T Bank, BakAi Bank, Binance, Bybit, Telegram Wallet, T-Invest, WB, Ozon)
         data_type: varchar(32)
         data_tests:
           - not_null
@@ -67,3 +67,8 @@ sources:
     tables:
       - name: dim_exchange_rate
         description: Daily RUB and USD prices per unit, loaded by src.exchange_rates.
+  - name: binance_statement
+    schema: prod_raw
+    tables:
+      - name: binance_transaction_history
+        description: Signed Binance account statement entries, timestamped in UTC.

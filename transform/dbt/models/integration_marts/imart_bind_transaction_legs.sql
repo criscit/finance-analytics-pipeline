@@ -13,6 +13,28 @@ select
 from
   {{ ref('mart_load_t_bank_transactions_enriched') }}
 
+{% set operations = ref('mart_load_t_invest_operations') %}
+{% if execute and adapter.get_relation(database=operations.database, schema=operations.schema, identifier=operations.identifier) %}
+union all
+
+select
+  transacted_at_utc + interval '3 hours' as transacted_at,
+  'T-Invest' as platform_name,
+  case
+    when operation_type in ('OPERATION_TYPE_BUY', 'OPERATION_TYPE_SELL') then 'Investment Trade'
+    when operation_type in ('OPERATION_TYPE_INPUT', 'OPERATION_TYPE_OUTPUT') then 'Investment Transfer'
+    when operation_type in ('OPERATION_TYPE_DIVIDEND', 'OPERATION_TYPE_COUPON') then 'Income'
+    when operation_type = 'OPERATION_TYPE_BROKER_FEE' then 'Fee'
+    when operation_type like '%TAX%' then 'Tax'
+    else replace(operation_type, 'OPERATION_TYPE_', '')
+  end as category,
+  coalesce(nullif(description, ''), operation_type) as description,
+  payment as amount_currency,
+  currency,
+  null::double as reference_price_usd
+from {{ operations }}
+{% endif %}
+
 {% for marketplace in ['wb', 'ozon'] %}
 union all
 
@@ -43,6 +65,20 @@ from
 
 union all
 
+-- Prefer actual fill times to the final completion time of a multi-fill order.
+select local_time, 'Binance', 'Spot Trade',
+  'Binance fill ' || fill_key || case when amount>0 then ' - Bought' else ' - Sold' end,
+  amount::double, coin, null::double
+from (
+  select local_time, coin, sum(amount) as amount,
+    case when user_id='API' then remark else cast(local_time as varchar) end as fill_key
+  from {{ ref('imart_binance_statement') }}
+  where operation in ('Buy','Sell')
+  group by all
+) fills
+
+union all
+
 -- Binance Spot Orders - Sold crypto (what you gave up)
 select
   executed_at_utc + interval '3 hours' as transacted_at,
@@ -60,6 +96,12 @@ select
   null::double as reference_price_usd
 from
   {{ ref('mart_load_binance_spot_orders') }}
+where not exists (
+  select 1 from {{ ref('imart_binance_statement') }} s
+  where s.utc_time::date = executed_at_utc::date and s.coin = executed_amt_currency
+    and upper(s.operation) = order_side
+    and (s.user_id <> 'API' or split_part(s.remark, '-', 1) = pair)
+)
 
 union all
 
@@ -80,6 +122,12 @@ select
   null::double as reference_price_usd
 from
   {{ ref('mart_load_binance_spot_orders') }}
+where not exists (
+  select 1 from {{ ref('imart_binance_statement') }} s
+  where s.utc_time::date = executed_at_utc::date and s.coin = executed_amt_currency
+    and upper(s.operation) = order_side
+    and (s.user_id <> 'API' or split_part(s.remark, '-', 1) = pair)
+)
 
 union all
 

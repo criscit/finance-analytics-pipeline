@@ -1,0 +1,20 @@
+version: 1.0.0
+dataset: binance_transaction_history
+description: Binance account statement in UTC with signed changes
+owner: finance-analytics-team
+domain: crypto
+source_system: Binance
+format: CSV
+delimiter: ","
+encoding: utf-8-sig
+skip_header_rows: 0
+skip_footer_rows: 0
+target_table: {schema: prod_raw, name: binance_transaction_history}
+columns:
+  - {name: User_ID, type: varchar, nullable: false}
+  - {name: UTC_Time, type: varchar, nullable: false}
+  - {name: Account, type: varchar, nullable: false}
+  - {name: Operation, type: varchar, nullable: false}
+  - {name: Coin, type: varchar, nullable: false}
+  - {name: Change, type: varchar, nullable: false}
+  - {name: Remark, type: varchar, nullable: true}

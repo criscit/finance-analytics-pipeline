@@ -1,0 +1,34 @@
+version: 2
+sources:
+  - name: t_invest
+    schema: prod_raw
+    tables:
+      - name: snapshot
+        identifier: t_invest
+models:
+  - name: stg_load_t_invest
+    columns:
+      - name: account_id
+        data_tests: [not_null]
+      - name: snapshot_at
+        data_tests: [not_null]
+  - name: mart_load_t_invest_operations
+    columns:
+      - name: operation_bk
+        data_tests: [unique, not_null]
+      - name: transacted_at_utc
+        data_tests: [not_null]
+      - name: operation_type
+        data_tests: [not_null]
+  - name: mart_load_t_invest_accounts
+    columns:
+      - name: account_type
+        data_tests: [not_null]
+  - name: mart_load_t_invest_positions
+    columns:
+      - name: quantity
+        data_tests: [not_null]
+  - name: mart_load_t_invest_cash
+    columns:
+      - name: amount
+        data_tests: [not_null]

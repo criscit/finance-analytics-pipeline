@@ -1,0 +1,15 @@
+version: 1.0.0
+dataset: t_invest
+source_system: T-Invest
+format: JSON
+encoding: utf-8
+skip_header_rows: 0
+skip_footer_rows: 0
+target_table: {schema: prod_raw, name: t_invest}
+columns:
+  - {name: snapshot_at, type: varchar, nullable: false}
+  - {name: account_id, type: varchar, nullable: false}
+  - {name: account, type: varchar, nullable: false}
+  - {name: portfolio, type: varchar, nullable: true}
+  - {name: balances, type: varchar, nullable: true}
+  - {name: operations, type: varchar, nullable: false}
