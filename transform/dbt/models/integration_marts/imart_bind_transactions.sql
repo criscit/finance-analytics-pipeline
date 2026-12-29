@@ -27,7 +27,8 @@ select
        else t.amount_currency * fx.rate_rub end::double as amount_rub,
   case when t.currency = 'USD' then t.amount_currency
        else t.amount_currency * fx.rate_usd end::double as amount_usd,
-  null::varchar as comment
+  null::varchar as comment,
+  t.movement_id
 from categorized t
 left join {{ source('valuation', 'dim_exchange_rate') }} fx
   on fx.rate_dt = t.transacted_at::date and fx.currency_cd = t.currency

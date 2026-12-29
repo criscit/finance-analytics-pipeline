@@ -53,9 +53,15 @@ models:
         description: Reserved for user annotations in Spendings.
         data_type: varchar
 
+      - name: movement_id
+        data_type: varchar
+        data_tests: [not_null, unique]
+
   - name: imart_bind_transaction_legs
     description: Signed native movements before valuation and user classification.
     columns:
+      - name: movement_id
+        data_tests: [not_null, unique]
       - name: amount_currency
         data_tests: [not_null]
       - name: currency

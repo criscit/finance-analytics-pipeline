@@ -123,7 +123,8 @@ def _export_table_snapshot(
     )
     order_clause = f" order by {order_by}" if order_by else ""
     predicate = report_date_filter() if snapshot_label == "transactions" else ""
-    export_query = f"select * from {export_table}{predicate}{order_clause}"
+    projection = "columns(c -> c != 'movement_id')" if snapshot_label == "transactions" else "*"
+    export_query = f"select {projection} from {export_table}{predicate}{order_clause}"
     original = _md5(results_path) if results_path.exists() else None
     row_count = _write_snapshot(csv_path, export_query)
     if snapshot_label == "transactions":
