@@ -16,7 +16,8 @@ with native as (
   from {{ ref('mart_native_movements') }}
 ), classified as (
   {{ classify_movements('native', ref('transaction_overrides'),
-                        ref('transaction_rules'), ref('dim_transaction_category')) }}
+                        ref('transaction_rules'), ref('dim_transaction_category'),
+                        ref('seed_map_transaction_category')) }}
 )
 select t.*,
        case when t.currency = 'RUB' then t.amount_currency

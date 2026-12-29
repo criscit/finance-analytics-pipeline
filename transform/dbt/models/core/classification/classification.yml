@@ -20,6 +20,9 @@ models:
       - name: category
         data_tests: [not_null]
   - name: transaction_rules
+    description: One row per platform and cleaned source description. Conflicting fields stay null.
     columns:
-      - name: category
+      - name: platform_name
+        data_tests: [not_null]
+      - name: description_key
         data_tests: [not_null]

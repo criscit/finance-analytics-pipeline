@@ -1,7 +1,8 @@
 -- Validate labels independently of the current export during migration.
 with classified as (
   {{ classify_movements(ref('imart_bind_transaction_legs'), ref('transaction_overrides'),
-                        ref('transaction_rules'), ref('dim_transaction_category')) }}
+                        ref('transaction_rules'), ref('dim_transaction_category'),
+                        ref('seed_map_transaction_category')) }}
 )
 select movement_id from classified group by movement_id having count(*) <> 1
 union all

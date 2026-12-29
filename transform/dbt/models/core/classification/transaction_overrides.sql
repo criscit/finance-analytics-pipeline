@@ -4,7 +4,8 @@
 {% set labels = ((path.rpartition('/')[0] or '.') ~ '/transaction_overrides.csv') | replace("'", "''") %}
 
 {% if execute and run_query("select count(*) from glob('" ~ labels ~ "')").rows[0][0] %}
-select movement_id, platform_name, source_category, source_description, expense_type,
+select movement_id, platform_name, source_category, source_description,
+       case when subcategory = 'Sugar' then 'Wants' else expense_type end as expense_type,
        category, subcategory, description, comment
 from read_csv('{{ labels }}', header=true, all_varchar=true)
 {% else %}
