@@ -69,6 +69,8 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         read.return_value.execute.return_value = {
             "valueRanges": [{"values": assets}, {"values": history}]
         }
+        previous = tmp_path / "previous_year_transactions.csv"
+        previous.write_text("archive")
         for _ in range(2):
             (tmp_path / "assets.csv").write_text("stale")
             export_obsidian(None)
@@ -80,7 +82,7 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
             )
             with (tmp_path / "assets.csv").open(newline="") as stream:
                 assert list(csv.reader(stream)) == [assets[0], ["Cash", "12.35", "Manual"]]
-            with (tmp_path / "transactions.csv").open(newline="") as stream:
+            with (tmp_path / "current_year_transactions.csv").open(newline="") as stream:
                 assert list(csv.reader(stream)) == [
                     ["DateTime", "Description raw", "Comment"],
                     ["2023-01-01 00:00:00", "Edited,\ntext", "manual"],
@@ -90,9 +92,11 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         "portfolio,instrument,seq,transacted_at",
         "Crypto,BTC,1,2026-01-02",
     ]
+    assert previous.read_text() == "archive"
     assert {p.name for p in tmp_path.glob("*.csv")} == {
         "assets.csv",
-        "transactions.csv",
+        "current_year_transactions.csv",
+        "previous_year_transactions.csv",
         "pnl_events.csv",
     }
 
@@ -100,7 +104,7 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
 def test_missing_tab_keeps_both_files(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Finish both reads and writes before publishing either file."""
     monkeypatch.setenv("FINANCE_OBSIDIAN_DIR", str(tmp_path))
-    for name in ("transactions.csv", "assets.csv"):
+    for name in ("current_year_transactions.csv", "assets.csv"):
         (tmp_path / name).write_text("previous")
     with (
         patch("orchestration.assets_export_obsidian._read_tabs", return_value=[[["Type"]], []]),

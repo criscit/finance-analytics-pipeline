@@ -253,7 +253,7 @@ select only the listed names in **Assets** and materialize them.
 | Update only the transactions CSV after the build | `build_imart_models` → `export_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/transactions.csv`. |
 | Update only the balances CSV after the build | `build_imart_models` → `export_assets_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/assets.csv`. |
 | Publish both CSVs and both Sheets after the build | `export_pipeline` | Rebuilds the combined views, updates Drive and Sheets, then copies the tabs to Obsidian. |
-| Refresh the vault after editing Sheets | `make export-obsidian` | Runs the `export_obsidian` job alone. Reads both tabs and replaces the two vault files. |
+| Refresh the vault after editing Sheets | `make export-obsidian` | Runs the `export_obsidian` job alone. Refreshes Assets, current-year transactions and P&L events. |
 | Archive inputs after verification | `maintenance_pipeline` | Moves processed inputs into `Archive/` with the same folder structure. |
 | Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → Drive and Sheets → Obsidian → maintenance. |
 
@@ -283,7 +283,7 @@ Replace the job name with `export_pipeline` or `maintenance_pipeline` as needed.
 | Correct model ran | In `build_dbt_models`, look for the selector matching the contract, e.g. `run_t_bank_transactions`. |
 | Drive CSV contents | Both files in `Results/` are complete DuckDB exports with native column names. Transactions use the configured start date. |
 | Previous export | Technical CSVs and manifests live in `<FINANCE_DIR_HOST>/Archive/Bank/Exports/YYYYMMDD/`. Annual transaction files stay in `Results/Archive/`. |
-| Obsidian | `<FINANCE_OBSIDIAN_DIR_HOST>/assets.csv` mirrors Assets and `transactions.csv` mirrors Spendings, including manual rows and evaluated formulas. Make edits in Sheets. |
+| Obsidian | `<FINANCE_OBSIDIAN_DIR_HOST>/assets.csv` mirrors Assets and `current_year_transactions.csv` mirrors Spendings, including manual rows and evaluated formulas. Make edits in Sheets. |
 | Google Sheets | Transactions append only rows newer than each platform's latest timestamp already in the sheet. Assets replace rows tagged `finance-analytics-pipeline` when the export has data. |
 
 **Missing or stale data**

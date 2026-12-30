@@ -32,7 +32,9 @@ both Drive exports.
 Run `make export-obsidian` after editing Sheets to refresh the vault independently.
 It reads both tabs together with read-only access. The destination is
 `FINANCE_OBSIDIAN_DIR_HOST`, normally `goals/Finance Reports/src/`. Assets becomes
-`assets.csv` and Spendings becomes `transactions.csv`. For Dataview, the vault
+`assets.csv` and Spendings becomes `current_year_transactions.csv`. DuckDB supplies
+`pnl_events.csv`. The dashboard reads `previous_year_transactions.csv` from a
+separate annual archive. For Dataview, the vault
 export strips commas from every header, e.g. `Amount, RUB` becomes `Amount RUB`.
 The CSV delimiter stays a comma. The exporter preserves commas in cell values,
 row order, calculated values, manual entries and comments. Dates

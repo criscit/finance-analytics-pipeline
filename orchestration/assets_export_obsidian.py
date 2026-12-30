@@ -84,7 +84,9 @@ def export_obsidian(context: AssetExecutionContext) -> Output[dict[str, int]]:
     destination = obsidian_dir()
     tabs = {
         "assets.csv": os.getenv("FINANCE_ASSETS_GOOGLE_SHEET_NAME", "Assets"),
-        "transactions.csv": os.getenv("FINANCE_HISTORY_GOOGLE_SHEET_NAME", "Spendings"),
+        "current_year_transactions.csv": os.getenv(
+            "FINANCE_HISTORY_GOOGLE_SHEET_NAME", "Spendings"
+        ),
     }
     data = _read_tabs(list(tabs.values()))
     counts = {}
