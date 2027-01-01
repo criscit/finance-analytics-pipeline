@@ -139,6 +139,8 @@ def _default_leaf_options(_: Path) -> LeafIngestionOptions:
 def _prepare_file_ingestion(
     pctx: ProcessingContext,
     file_path: Path,
+    *,
+    table: str | None = None,
 ) -> FileCheckResult:
     """Common validation before ingesting a file."""
     if not file_path.is_file():
@@ -167,6 +169,24 @@ def _prepare_file_ingestion(
         [file_md5],
     ).fetchone()
     if already_ingested:
+        if table in MARKETPLACE_SNAPSHOTS:
+            # A fresh filename with identical content still needs its own archive entry.
+            relative = file_path.relative_to(pctx.context.finance_data_root).as_posix()
+            pctx.con.execute(
+                """
+                insert into prod_meta.ingest_ledger
+                    (source_system_nm, table_nm, file_path, file_size, md5, processed_at)
+                select source_system_nm, table_nm, ?, file_size, md5, processed_at
+                from prod_meta.ingest_ledger
+                where table_nm = ? and md5 = ?
+                  and not exists (
+                      select 1 from prod_meta.ingest_ledger
+                      where file_path = ? and archived_at is null
+                  )
+                order by processed_at desc limit 1
+                """,
+                [relative, table, file_md5, relative],
+            )
         pctx.log.info("Already ingested MD5=%s; skipping %s", file_md5, file_path)
         return FileCheckResult(status="skipped", reason="already ingested")
 
@@ -557,7 +577,7 @@ def _handle_merge_pending_file(
     merge_state: MergePendingState,
 ) -> tuple[str, int]:
     """Handle a file in merge-pending mode. Returns (status, count) for metrics."""
-    check = _prepare_file_ingestion(pctx, file_path)
+    check = _prepare_file_ingestion(pctx, file_path, table=contract.target_table.name)
     if check.status != "pending" or check.info is None:
         return check.status, 1
 

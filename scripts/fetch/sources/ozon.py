@@ -479,7 +479,7 @@ def _collect_operations(ctx: FetchCtx) -> list[dict[str, str]]:
 def _reached_cutoff(rows: list[dict[str, str]], cutoff: datetime | None) -> bool:
     if not rows or not cutoff or not rows[0]["transaction_dttm"]:
         return False
-    return datetime.fromisoformat(rows[0]["transaction_dttm"]) <= cutoff
+    return datetime.fromisoformat(rows[0]["transaction_dttm"]) < cutoff
 
 
 def fetch(ctx: FetchCtx) -> Path | None:
@@ -489,6 +489,7 @@ def fetch(ctx: FetchCtx) -> Path | None:
     ctx.page.locator(OPERATION_ROW).first.wait_for(timeout=ACTION_TIMEOUT_MS)
 
     rows = _collect_operations(ctx)
+    rows.extend(ctx.history)
     if not rows:
         logger.info("[ozon] No operations collected.")
         return None

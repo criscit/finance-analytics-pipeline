@@ -105,7 +105,18 @@ def ingest_marketplace(context: AssetExecutionContext) -> Output[dict[str, int]]
     return _run_asset_ingestion(MARKETPLACE_CONFIG, context)
 
 
-@asset(name="ingest_crypto", deps=["scrape_marketplaces"])
+@asset(name="ingest_crypto", deps=["ingest_t_invest"])
 def ingest_crypto(context: AssetExecutionContext) -> Output[dict[str, int]]:
     """Ingest crypto exchange exports into the raw DuckDB schema."""
     return _run_asset_ingestion(CRYPTO_CONFIG, context)
+
+
+@asset(deps=["scrape_marketplaces"])
+def ingest_t_invest(context: AssetExecutionContext) -> dict[str, int]:
+    """Refresh T-Invest during monthly runs when a token is configured."""
+    from src.ingestion.t_invest import load
+
+    if not os.getenv("T_INVEST_TOKEN", "").strip():
+        context.log.info("Skipping T-Invest because T_INVEST_TOKEN is unset")
+        return {}
+    return load(DUCKDB_PATH)

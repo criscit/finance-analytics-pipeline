@@ -22,9 +22,12 @@ selectors:
         - method: source
           value: t_invest.snapshot
           children: true
-        - exclude:
+        # Reporting models require exchange rates refreshed by build_imart_models.
+        - exclude: &report_exclusions
             - method: config.schema
               value: integration_mart
+            - method: tag
+              value: reporting
 
   - name: run_fns_items
     definition:
@@ -36,9 +39,7 @@ selectors:
         - method: source
           value: fns.items
           children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_ozon_transactions
     definition:
@@ -48,9 +49,7 @@ selectors:
           children: true
         - method: resource_type
           value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_wb_transactions
     definition:
@@ -60,9 +59,7 @@ selectors:
           children: true
         - method: resource_type
           value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   # Bank sources
   - name: run_t_bank_transactions
@@ -74,9 +71,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bakai_transactions
     definition:
@@ -87,9 +82,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   # Telegram sources
   - name: run_telegram_assets
@@ -104,9 +97,7 @@ selectors:
           - method: path
             value: snapshots/snap_telegram_assets
             children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_telegram_earn
     definition:
@@ -120,9 +111,7 @@ selectors:
           - method: path
             value: snapshots/snap_telegram_earn
             children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_telegram_general_transactions
     definition:
@@ -133,9 +122,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_telegram_p2p_trades
     definition:
@@ -146,9 +133,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   # Binance sources
   - name: run_binance_assets
@@ -163,9 +148,7 @@ selectors:
           - method: path
             value: snapshots/snap_binance_assets
             children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_binance_convert_trades
     definition:
@@ -176,9 +159,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_binance_fiat_orders
     definition:
@@ -189,9 +170,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_binance_fiat_payments
     definition:
@@ -202,9 +181,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_binance_p2p_trades
     definition:
@@ -215,9 +192,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_binance_spot_orders
     definition:
@@ -228,9 +203,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   # Bybit sources
   - name: run_bybit_assets
@@ -245,9 +218,7 @@ selectors:
           - method: path
             value: snapshots/snap_bybit_assets
             children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_convert_trades
     definition:
@@ -258,9 +229,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_deposits
     definition:
@@ -271,9 +240,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_earn
     definition:
@@ -290,9 +257,7 @@ selectors:
           - method: path
             value: snapshots/snap_bybit_earn
             children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_earn_yield
     definition:
@@ -309,9 +274,7 @@ selectors:
           - method: path
             value: snapshots/snap_bybit_earn
             children: true
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_internal_transfers
     definition:
@@ -322,9 +285,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_p2p_trades
     definition:
@@ -335,9 +296,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_spot_orders
     definition:
@@ -348,9 +307,7 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions
 
   - name: run_bybit_withdrawals
     definition:
@@ -361,6 +318,4 @@ selectors:
             children: true
           - method: resource_type
             value: seed
-        - exclude:
-          - method: config.schema
-            value: integration_mart
+        - exclude: *report_exclusions

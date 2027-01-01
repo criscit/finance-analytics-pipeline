@@ -34,6 +34,10 @@ monthly: ## Scrape WB and Ozon, ingest, build, export to CSV and Sheets, then ar
 export-obsidian: ## Copy the current Assets and Spendings tabs into the goals vault
 	docker compose run --rm --no-deps -T etl-dagster-dbt-worker dagster job execute -m orchestration.repo -j export_obsidian
 
+.PHONY: build-t-invest
+build-t-invest: ## Refresh T-Invest accounts, holdings and operations locally
+	docker compose run --rm --no-deps -T etl-dagster-dbt-worker sh -ec 'test -n "$$T_INVEST_TOKEN" || { echo "Set T_INVEST_TOKEN" >&2; exit 1; }; python -m src.ingestion.t_invest && dbt build --project-dir transform/dbt --profiles-dir transform/dbt/profiles --selector run_t_invest'
+
 .PHONY: scrape-fns build-fns
 build-fns: ## Load FNS receipt items and build through mart only
 	docker compose run --rm --no-deps -T -v "$(CURDIR)/data/fns_sellers.csv:/app/data/fns_sellers.csv:ro" etl-dagster-dbt-worker sh -ec 'python -m src.ingestion.fns && dbt build --project-dir transform/dbt --profiles-dir transform/dbt/profiles --selector run_fns_items'

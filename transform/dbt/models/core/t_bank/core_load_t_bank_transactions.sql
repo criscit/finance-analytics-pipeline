@@ -43,7 +43,7 @@ select
     )
   ) as transaction_bk,
   card_last4,
-  status_nm,
+  case when status_nm = 'Ошибка' then 'FAILED' else status_nm end as status_nm,
   category_nm,
   description,
   transaction_amt,

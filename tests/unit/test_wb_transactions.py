@@ -1,5 +1,6 @@
 """Verify WB receipt lines, wallet refunds and cash movement through DuckDB."""
 
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -12,6 +13,16 @@ from src.datacontract_io.contracts import DataContract
 from src.datacontract_io.readers import make_reader
 from src.datacontract_io.writers import RawParquetWriter
 from src.duckdb_utils import ingest_parquet_to_duckdb
+
+
+def test_wallet_dates_across_new_year() -> None:
+    """Keep the original year when reading December history in January."""
+    january = datetime(2027, 1, 1)
+    december = wb._parse_wb_datetime("22 декабря, вторник, 15:16", reference=january)
+    assert december == datetime(2026, 12, 22, 15, 16)
+    assert wb._parse_wb_datetime("1 января", reference=december) == datetime(2026, 1, 1)
+    assert wb._parse_wb_datetime("1 января", reference=january) == january
+    assert wb._parse_wb_datetime("27 июня 2025", reference=january) == datetime(2025, 6, 27)
 
 
 def _card(kind: str, amount: str, status: str = "") -> dict[str, str]:

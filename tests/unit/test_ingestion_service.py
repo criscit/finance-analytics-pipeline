@@ -119,6 +119,15 @@ def test_marketplace_snapshot_replacement(
             f"select item from prod_raw.{name} order by order_item_num"
         ).fetchall() == [("corrected",), ("product 2",)]
         assert con.execute("select count(*) from prod_meta.ingest_ledger").fetchone() == (2,)
+        rows.append({**rows[0], "order_item_num": "2", "item": "product 2"})
+        path.unlink()
+        path = folder / f"{platform}_repeat.csv"
+        assert load() == (0, 1, 0, 0)
+        assert load() == (0, 1, 0, 0)
+        assert con.execute(
+            "select count(*) from prod_meta.ingest_ledger where file_path = ? and archived_at is null",
+            [path.relative_to(tmp_path).as_posix()],
+        ).fetchone() == (1,)
 
 
 @pytest.mark.unit

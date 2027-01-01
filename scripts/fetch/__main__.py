@@ -17,12 +17,16 @@ import contextlib
 import os
 import sys
 from collections.abc import Sequence
+from datetime import datetime, timedelta
 from pathlib import Path
+
+import duckdb
 
 from scripts.fetch.browser import RunConfig, browser_page
 from scripts.fetch.core import (
     DEFAULT_CDP_URL,
     DEFAULT_PROFILE_DIR,
+    PROJECT_ROOT,
     FetchCtx,
     ensure_dir,
     ensure_logged_in,
@@ -31,15 +35,58 @@ from scripts.fetch.core import (
 )
 from scripts.fetch.sources import build_sources
 from scripts.fetch.sources.ozon import try_login_pin
+from src.datacontract_io.contracts import DataContract
+from src.duckdb_utils import report_start_date, table_exists
+from src.utils import qident
+
+REFRESH_OVERLAP = timedelta(days=7)
 
 
-def run(selected: list[str], config: RunConfig, *, saved: dict[str, Path] | None = None) -> int:
+def _snapshot_window(
+    key: str, database: Path, *, incremental: bool
+) -> tuple[datetime, list[dict[str, str]]]:
+    """Keep older raw rows and reread the entire overlap, including its first midnight."""
+    start = datetime.combine(report_start_date(), datetime.min.time())
+    table = f"{key}_transactions"
+    if not database.is_file():
+        return start, []
+    with duckdb.connect(str(database), read_only=True) as con:
+        if not table_exists(con, "prod_raw", table):
+            return start, []
+        target = f"prod_raw.{qident(table)}"
+        if incremental:
+            latest = con.execute(f"select max(transaction_dttm::date) from {target}").fetchone()[0]
+            if latest and latest <= datetime.now().date():
+                start = max(start, datetime.combine(latest - REFRESH_OVERLAP, datetime.min.time()))
+        contract = DataContract.from_yaml(str(PROJECT_ROOT / "data/contracts" / f"{table}.yaml"))
+        columns = contract.expected_columns()
+        fields = ", ".join(qident(column) for column in columns)
+        older = con.execute(
+            f"select {fields} from {target} where transaction_dttm::timestamp < ? "
+            "order by transaction_dttm desc, rowid",
+            [start],
+        ).fetchall()
+    return start, [dict(zip(columns, row, strict=True)) for row in older]
+
+
+def run(
+    selected: list[str],
+    config: RunConfig,
+    *,
+    saved: dict[str, Path] | None = None,
+    incremental: bool = False,
+) -> int:
     """Fetch each selected source in turn; return the number of failures."""
     if config.headless and "wb" in selected:
         logger.error("WB requires visible Chrome. Remove --headless or select --sources ozon.")
         return 2
     sources = build_sources()
     finance_root = resolve_finance_root()
+    database = Path(os.getenv("DUCKDB_PATH", "data/warehouse/analytics.duckdb"))
+    # The desktop collector sees the host side of the Compose warehouse mount.
+    if database.is_relative_to("/app/data/warehouse"):
+        database = database.relative_to("/app")
+    database = PROJECT_ROOT / database
     # Dagster validates both completed snapshots before staging them for ingestion.
     output_root = finance_root / "Scraped"
     logger.info("Scrape output root: {}", output_root)
@@ -58,14 +105,15 @@ def run(selected: list[str], config: RunConfig, *, saved: dict[str, Path] | None
             source = sources[key]
             out_dir = output_root.joinpath(*source.out_subdir)
             ensure_dir(out_dir)
-            logger.info("=== {} (full snapshot) ===", source.name)
             try:
+                cutoff, history = _snapshot_window(key, database, incremental=incremental)
+                logger.info("[{}] Refresh from {}. Retaining {} rows.", key, cutoff, len(history))
                 # WB handles delayed login redirects and wallet confirmation after navigation.
                 if key != "wb":
                     step = try_login_pin if key == "ozon" and use_pin else None
                     use_pin = False
                     ensure_logged_in(page, source, step)
-                result = source.fetch(FetchCtx(page, source, None, out_dir))
+                result = source.fetch(FetchCtx(page, source, cutoff, out_dir, history))
             except Exception:  # keep going with the other sources
                 failures += 1
                 logger.exception("[{}] ERROR", source.name)

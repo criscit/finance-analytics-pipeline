@@ -19,8 +19,9 @@ def test_scrape_only_precedes_monthly_ingestion() -> None:
     """A manual build must still work without Chrome."""
     monthly = defs.get_job_def("monthly_full_pipeline")
     order = [node.name for node in monthly.graph.nodes_in_topological_order]
-    assert order[:4] == [
+    assert order[:5] == [
         "scrape_marketplaces",
+        "ingest_t_invest",
         "ingest_crypto",
         "ingest_marketplace",
         "ingest_bank",

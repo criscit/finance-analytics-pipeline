@@ -5,6 +5,7 @@ services:
       context: .
       dockerfile: infra/Dockerfile
     environment:
+      - T_INVEST_TOKEN=${T_INVEST_TOKEN:-}
       - FINANCE_DIR_HOST=${FINANCE_DIR_HOST}
       - FINANCE_DATA_DIR_CONTAINER=${FINANCE_DATA_DIR_CONTAINER}
       - FINANCE_OBSIDIAN_DIR=/app/obsidian
@@ -19,9 +20,14 @@ services:
       - FINANCE_HISTORY_GOOGLE_TABLE_NAME=${FINANCE_HISTORY_GOOGLE_TABLE_NAME}
       - DBT_DIR=${DBT_DIR}
       - DBT_PROFILES_DIR=${DBT_PROFILES_DIR}
+      # Keep dbt's cached relative seed paths local to this worker.
+      - DBT_TARGET_PATH=/tmp/finance-dbt-target
       - DAGSTER_HOME_PATH=${DAGSTER_HOME_PATH}
+      - DAGSTER_HOME=${DAGSTER_HOME_PATH}
       - DUCKDB_PATH=${DUCKDB_PATH}
     volumes:
+      # Dagster CLI loads /app/.env over Compose settings in older worker images.
+      - /dev/null:/app/.env:ro
       # Finance sources, Results and technical snapshots on Google Drive.
       - type: bind
         source: ${FINANCE_DIR_HOST}

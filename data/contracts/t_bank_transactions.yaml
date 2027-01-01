@@ -24,7 +24,7 @@ columns:
   - name: "Статус"
     type: varchar
     nullable: false
-    description: Transaction status from bank system (OK/FAILED)
+    description: Transaction status from bank system (OK/FAILED/Ошибка)
     source_column_index: 3
 
   - name: "Категория"

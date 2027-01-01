@@ -21,7 +21,7 @@ def main() -> None:
         raise SystemExit("Finance directory unavailable")
     saved: dict[str, Path] = {}
     config = RunConfig(False, DEFAULT_PROFILE_DIR, DEFAULT_CDP_URL, cdp_auto=True)
-    if run(["wb", "ozon"], config, saved=saved):
+    if run(["wb", "ozon"], config, saved=saved, incremental=True):
         raise SystemExit("Marketplace scrape failed")
     sys.stdout.write(json.dumps({key: path.name for key, path in saved.items()}) + "\n")
 

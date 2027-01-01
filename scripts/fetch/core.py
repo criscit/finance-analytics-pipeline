@@ -12,7 +12,7 @@ import csv
 import os
 import re
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -93,6 +93,7 @@ class FetchCtx:
     source: SourceConfig
     cutoff: datetime | None
     out_dir: Path
+    history: list[dict[str, str]] = field(default_factory=list)
 
 
 # --------------------------------------------------------------------------------------

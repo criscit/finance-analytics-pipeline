@@ -1,5 +1,6 @@
 """Check item-level Ozon purchases and independent bank refunds."""
 
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -7,11 +8,39 @@ from unittest.mock import MagicMock, patch
 import duckdb
 import pytest
 
+from scripts.fetch.__main__ import _snapshot_window
 from scripts.fetch.sources import ozon
 from src.datacontract_io.contracts import DataContract
 from src.datacontract_io.readers import make_reader
 from src.datacontract_io.writers import RawParquetWriter
 from src.duckdb_utils import ingest_parquet_to_duckdb
+
+
+def test_snapshot_window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep earlier rows and refresh every operation at the inclusive boundary."""
+    monkeypatch.setenv("FINANCE_REPORT_START_DATE", "2024-01-01")
+    db = tmp_path / "example.duckdb"
+    first = datetime(2024, 1, 1)
+    assert _snapshot_window("ozon", db, incremental=True) == (first, [])
+    contract = DataContract.from_yaml("data/contracts/ozon_transactions.yaml")
+    columns = ", ".join(f"{name} varchar" for name in contract.expected_columns())
+    with duckdb.connect(str(db)) as con:
+        con.execute("create schema prod_raw")
+        con.execute(f"create table prod_raw.ozon_transactions ({columns})")
+        con.execute(
+            """insert into prod_raw.ozon_transactions (transaction_dttm, operation_id)
+            values ('2024-01-01 23:59:59', 'older'), ('2024-01-02 00:00:00', 'boundary'),
+                   ('2024-01-09 16:00:00', 'latest')"""
+        )
+    cutoff, history = _snapshot_window("ozon", db, incremental=True)
+    assert cutoff == datetime(2024, 1, 2)
+    assert [row["operation_id"] for row in history] == ["older"]
+    assert not ozon._reached_cutoff([{"transaction_dttm": "2024-01-02 00:00:00"}], cutoff)
+    assert _snapshot_window("ozon", db, incremental=False) == (first, [])
+    monkeypatch.setenv("FINANCE_REPORT_START_DATE", "2025-01-01")
+    cutoff, history = _snapshot_window("ozon", db, incremental=True)
+    assert cutoff == datetime(2025, 1, 1)
+    assert len(history) == 3
 
 
 def _items(*prices: str) -> list[dict[str, str]]:

@@ -1,6 +1,6 @@
 """Wildberries: WB Кошелёк operations enriched from the operation card and fiscal receipts.
 
-Two-stage flow (2026 only):
+Two-stage flow:
 
 1. Wallet ``История операций``: open each operation card (a modal) and record the real type,
    status, date+time, commission, signed amount and the operation id. Covers both пополнения
@@ -55,9 +55,7 @@ WB_PASSWORD_GATE = "[class*='transfer-block--confirm']"
 # Any of these means the wallet is not ready to read; used as the auth_selector below.
 WB_NOT_READY = f"{WB_ANTIBOT}, {WB_PASSWORD_GATE}"
 ANTIBOT_TIMEOUT_MS = 90_000
-
-# Only keep 2026 operations. Year-less date headers (e.g. "27 июня") are assumed to be 2026.
-WB_MIN_DATE = datetime(2026, 1, 1)
+RECEIPT_SCROLL_RETRY = 10
 
 # Wildberries DOM. Class suffixes (e.g. --MeOoq) are build-hashed and churn, so match on the
 # stable prefix only. Confirmed against live, logged-in discovery dumps.
@@ -164,11 +162,10 @@ def _wb_goto(page: Page, url: str) -> None:
 # --------------------------------------------------------------------------------------
 # Date parsing
 # --------------------------------------------------------------------------------------
-def _parse_wb_datetime(text: str) -> datetime | None:
+def _parse_wb_datetime(text: str, *, reference: datetime | None = None) -> datetime | None:
     """Parse WB date strings like '27 июня', '26 января 2025' or '27 июня, суббота, 12:01'.
 
-    Year and time are optional: a missing year defaults to the current year, a missing time to
-    midnight.
+    Resolve yearless dates against the preceding entry in newest-first history.
     """
     if not text:
         return None
@@ -181,7 +178,10 @@ def _parse_wb_datetime(text: str) -> datetime | None:
         return None
     time_match = re.search(r"(\d{1,2}):(\d{2})", text)
     hour, minute = (int(time_match.group(1)), int(time_match.group(2))) if time_match else (0, 0)
-    resolved_year = int(year) if year else datetime.now().year
+    reference = reference or datetime.now()
+    resolved_year = int(year) if year else reference.year
+    if not year and (month, int(day)) > (reference.month, reference.day):
+        resolved_year -= 1
     with contextlib.suppress(ValueError):
         return datetime(resolved_year, month, int(day), hour, minute)
     return None
@@ -250,7 +250,7 @@ def _clean_commission(value: str) -> str:
     return amount or "0"
 
 
-def _read_card(page: Page) -> dict[str, str]:
+def _read_card(page: Page, reference: datetime | None = None) -> dict[str, str]:
     """Read type/status/datetime/commission/amount/op_id from the open operation modal."""
     card = page.locator(WB_CARD).first
     details: dict[str, str] = {}
@@ -261,7 +261,7 @@ def _read_card(page: Page) -> dict[str, str]:
         if label:
             details[label] = text_of(row, WB_CARD_DETAIL_VALUE)
 
-    card_dt = _parse_wb_datetime(details.get("Дата и время", ""))
+    card_dt = _parse_wb_datetime(details.get("Дата и время", ""), reference=reference)
     return {
         "transaction_dttm": card_dt.isoformat(sep=" ") if card_dt else "",
         "type": text_of(card, WB_CARD_TYPE),
@@ -308,24 +308,28 @@ def _load_history(page: Page, floor: datetime) -> Locator:
 def _collect_operation_cards(ctx: FetchCtx) -> list[dict[str, str]]:
     """Open every in-range operation card and return its fields."""
     page = ctx.page
-    floor = max(WB_MIN_DATE, ctx.cutoff or WB_MIN_DATE)
+    floor = ctx.cutoff or datetime.min
     sections = _load_history(page, floor)
     section_count = sections.count()
     cards: list[dict[str, str]] = []
+    reference = datetime.now()
     for s_index in range(section_count):
         section = sections.nth(s_index)
-        section_dt = _parse_wb_datetime(text_of(section, WB_WALLET_DATE))
+        section_dt = _parse_wb_datetime(text_of(section, WB_WALLET_DATE), reference=reference)
+        if section_dt:
+            reference = section_dt
         if section_dt and section_dt.date() < floor.date():
             continue  # whole date group is older than the cutoff
         rows = section.locator(WB_WALLET_ROW)
         for r_index in range(rows.count()):
             if not _open_card(page, rows.nth(r_index)):
                 raise RuntimeError("WB operation could not be opened. Aborting partial export.")
-            card = _read_card(page)
+            card = _read_card(page, reference)
             _close_card(page)
             if not all(card[key] for key in ("transaction_dttm", "type", "order_amt_rub")):
                 raise RuntimeError("Incomplete WB operation. Aborting partial export.")
-            if ctx.cutoff and datetime.fromisoformat(card["transaction_dttm"]) <= floor:
+            reference = datetime.fromisoformat(card["transaction_dttm"])
+            if reference < floor:
                 continue
             cards.append(card)
             logger.info(
@@ -337,7 +341,7 @@ def _collect_operation_cards(ctx: FetchCtx) -> list[dict[str, str]]:
 # --------------------------------------------------------------------------------------
 # Receipts
 # --------------------------------------------------------------------------------------
-def _load_receipt_index(page: Page) -> list[dict[str, str]]:
+def _load_receipt_index(page: Page, floor: datetime) -> list[dict[str, str]]:
     """Load the receipts list as ``{index, amount_abs, date_text}`` rows for amount matching."""
     _wb_goto(page, URL_WB_RECEIPTS)
     items = page.locator(WB_RECEIPT_ITEM)
@@ -345,11 +349,14 @@ def _load_receipt_index(page: Page) -> list[dict[str, str]]:
     trigger = page.locator('[class*="receipt-page-bottom"] .infinite-scroll-trigger')
     while trigger.count():
         oldest = _parse_wb_datetime(text_of(items.last, WB_RECEIPT_DATE))
-        if oldest and oldest < WB_MIN_DATE:
+        if oldest and oldest < floor:
             break
         previous = items.count()
         trigger.first.evaluate("e => e.scrollIntoView({block:'center', behavior:'instant'})")
-        for _ in range(8):
+        for attempt in range(2 * RECEIPT_SCROLL_RETRY):
+            if attempt == RECEIPT_SCROLL_RETRY:
+                items.last.evaluate("e => e.scrollIntoView({block:'end', behavior:'instant'})")
+                page.mouse.wheel(0, 2000)
             _paint_frame(page)
             page.wait_for_timeout(400)
             if items.count() > previous:
@@ -449,7 +456,7 @@ def _build_rows(ctx: FetchCtx, cards: list[dict[str, str]]) -> list[dict[str, st
         amount = _wallet_amount(card)
         if amount < 0:
             if receipts is None:
-                receipts = _load_receipt_index(ctx.page)
+                receipts = _load_receipt_index(ctx.page, ctx.cutoff or datetime.min)
             match_index = _match_receipt(card, receipts, used)
             if match_index is not None:
                 used.add(match_index)
@@ -475,13 +482,14 @@ def _build_rows(ctx: FetchCtx, cards: list[dict[str, str]]) -> list[dict[str, st
 
 
 def fetch(ctx: FetchCtx) -> Path | None:
-    """WB Кошелёк operations (2026) enriched with receipt items, one row per product."""
+    """Enrich refreshed WB operations and retain older wallet history."""
     cards = _collect_operation_cards(ctx)
-    if not cards:
-        logger.info("[wb] No wallet operations on/after cutoff {}.", ctx.cutoff or WB_MIN_DATE)
+    if not cards and not ctx.history:
+        logger.info("[wb] No wallet operations on/after cutoff {}.", ctx.cutoff)
         return None
 
     rows = _build_rows(ctx, cards)
+    rows.extend(ctx.history)
     target = ctx.out_dir / f"wb_{stamp()}.csv"
     write_csv(target, rows)
     return target
