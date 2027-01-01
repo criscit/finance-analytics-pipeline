@@ -94,7 +94,7 @@ def export_assets_to_google_sheets(context: AssetExecutionContext) -> Output[dic
         sheets_manager.sheets_service.spreadsheets()
         .values()
         .get(spreadsheetId=cfg["google_spreadsheet_id"], range=f"'{title}'!1:1")
-        .execute()
+        .execute(num_retries=3)
         .get("values", [])
     )
     if header != [ASSETS_COLUMNS]:

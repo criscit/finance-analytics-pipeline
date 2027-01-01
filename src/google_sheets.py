@@ -45,7 +45,11 @@ class GoogleSheetsTableManager:
             int: Sheet ID
         """
         try:
-            ss = self.sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+            ss = (
+                self.sheets_service.spreadsheets()
+                .get(spreadsheetId=spreadsheet_id)
+                .execute(num_retries=3)
+            )
             sheet = next((s for s in ss["sheets"] if s["properties"]["title"] == sheet_name), None)
 
             if sheet:
@@ -80,7 +84,7 @@ class GoogleSheetsTableManager:
             spreadsheet = (
                 self.sheets_service.spreadsheets()
                 .get(spreadsheetId=spreadsheet_id, includeGridData=False)
-                .execute()
+                .execute(num_retries=3)
             )
 
             # Check each sheet for tables
@@ -292,7 +296,9 @@ class GoogleSheetsTableManager:
 
             # Get the sheet name for reading data
             spreadsheet = (
-                self.sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+                self.sheets_service.spreadsheets()
+                .get(spreadsheetId=spreadsheet_id)
+                .execute(num_retries=3)
             )
             actual_sheet_name = None
             for sheet in spreadsheet.get("sheets", []):
@@ -314,7 +320,7 @@ class GoogleSheetsTableManager:
                     valueRenderOption="UNFORMATTED_VALUE",
                     dateTimeRenderOption="SERIAL_NUMBER",
                 )
-                .execute()
+                .execute(num_retries=3)
             )
 
             values = result.get("values", [])
@@ -362,7 +368,7 @@ class GoogleSheetsTableManager:
                 "sheets(data(rowData(values(userEnteredValue,effectiveValue,note,"
                 "hyperlink,pivotTable,dataSourceTable))))"
             ),
-        ).execute()
+        ).execute(num_retries=3)
         rows = result["sheets"][0]["data"][0].get("rowData", [])
         # Sheets omits trailing empty rows from rowData.
         occupied = [index for index, row in enumerate(rows, start) if any(row.get("values", []))]
@@ -420,7 +426,9 @@ class GoogleSheetsTableManager:
 
             # Sheets appends below the entire formatted table, including unused rows.
             spreadsheet = (
-                self.sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+                self.sheets_service.spreadsheets()
+                .get(spreadsheetId=spreadsheet_id)
+                .execute(num_retries=3)
             )
             target = next(
                 s for s in spreadsheet["sheets"] if s["properties"]["sheetId"] == sheet_id
@@ -505,7 +513,7 @@ class GoogleSheetsTableManager:
                 self.sheets_service.spreadsheets()
                 .values()
                 .get(spreadsheetId=spreadsheet_id, range=range_name)
-                .execute()
+                .execute(num_retries=3)
             )
 
             values = result.get("values", [])
@@ -583,7 +591,11 @@ class GoogleSheetsTableManager:
 
         # Get sheet info
         sheet_id = self.get_or_create_sheet(spreadsheet_id, sheet_name)
-        spreadsheet = self.sheets_service.spreadsheets().get(spreadsheetId=spreadsheet_id).execute()
+        spreadsheet = (
+            self.sheets_service.spreadsheets()
+            .get(spreadsheetId=spreadsheet_id)
+            .execute(num_retries=3)
+        )
         actual_sheet_name = None
         for sheet in spreadsheet.get("sheets", []):
             if sheet["properties"]["sheetId"] == sheet_id:

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import duckdb
 import pytest
 
-from orchestration.assets_export_obsidian import _write_tab, export_obsidian
+from orchestration.assets_export_obsidian import _annual_tabs, _write_tab, export_obsidian
 from orchestration.repo import defs
 
 
@@ -39,6 +39,21 @@ def test_dataview_headers(tmp_path: Path) -> None:
         assert list(csv.reader(stream)) == [values]
 
 
+def test_annual_rollover() -> None:
+    """Keep the previous year separate even before the first new movement."""
+    header = ["DateTime"]
+    december = ["2031-12-31 23:59:59"]
+    january = ["2032-01-01 00:00:00"]
+    current = "current_year_transactions.csv"
+    previous = "previous_year_transactions.csv"
+    assert _annual_tabs([header, december], 2031) == {current: [header, december]}
+    tabs = _annual_tabs([header, december], 2032)
+    assert tabs == {current: [header], previous: [header, december]}
+    assert _annual_tabs([header, january, december], 2032)[current] == [header, january]
+    with pytest.raises(ValueError):
+        _annual_tabs([header, ["invalid"]], 2032)
+
+
 def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Preserve edits, empty cells, old dates and manual entries on each run."""
     monkeypatch.setenv("FINANCE_OBSIDIAN_DIR", str(tmp_path))
@@ -58,11 +73,13 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assets = [["Type", "Amount", "Source"], ["Cash", 12.35, "Manual"]]
     history = [
         ["DateTime", "Description, raw", "Comment"],
-        [44927, "Edited,\ntext", "manual"],
+        [44927, "Older"],
+        [46022, "Edited,\ntext", "manual"],
         [],
         [46023.5, "Automatic"],
     ]
     module = "orchestration.assets_export_obsidian"
+    monkeypatch.setattr(f"{module}._report_year", lambda: 2026)
     with patch(f"{module}.Credentials"), patch(f"{module}.build") as build:
         service = build.return_value.__enter__.return_value
         read = service.spreadsheets.return_value.values.return_value.batchGet
@@ -85,14 +102,17 @@ def test_obsidian_mirrors_tabs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
             with (tmp_path / "current_year_transactions.csv").open(newline="") as stream:
                 assert list(csv.reader(stream)) == [
                     ["DateTime", "Description raw", "Comment"],
-                    ["2023-01-01 00:00:00", "Edited,\ntext", "manual"],
                     ["2026-01-01 12:00:00", "Automatic", ""],
                 ]
     assert (tmp_path / "pnl_events.csv").read_text().splitlines() == [
         "portfolio,instrument,seq,transacted_at",
         "Crypto,BTC,1,2026-01-02",
     ]
-    assert previous.read_text() == "archive"
+    with previous.open(newline="") as stream:
+        assert list(csv.reader(stream)) == [
+            ["DateTime", "Description raw", "Comment"],
+            ["2025-12-31 00:00:00", "Edited,\ntext", "manual"],
+        ]
     assert {p.name for p in tmp_path.glob("*.csv")} == {
         "assets.csv",
         "current_year_transactions.csv",

@@ -38,6 +38,8 @@ def plan_spendings(
         if available[signature]:
             available[signature] -= 1
         else:
-            pending.append(row[:-1])
+            # Keep missing labels blank for keyboard navigation in Sheets.
+            labels = ["" if value == "NONE" else value for value in row[2:5]]
+            pending.append([*row[:2], *labels, *row[5:-1]])
         current[movement_id] = signature
     return pending, current

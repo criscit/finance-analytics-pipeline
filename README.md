@@ -84,7 +84,11 @@ Keep Google Drive mounted and Chrome available. WB requires a visible session.
 Resolve any authentication prompts in Chrome. The host job times out after 45 minutes.
 
 `monthly_full_pipeline` starts with `scrape_marketplaces` (WB then Ozon),
-followed by `ingest_crypto`, `ingest_marketplace` and `ingest_bank`.
+followed by `ingest_t_invest`, `ingest_crypto`, `ingest_marketplace` and `ingest_bank`.
+Each marketplace starts at `FINANCE_REPORT_START_DATE` on first load. Later runs
+refresh from midnight seven days before its latest stored operation, bounded by
+the report start date. Older DuckDB rows are included in the snapshot. Run
+`make scrape-wb` or `make scrape-ozon` to reread the entire report period.
 Only the two CSVs returned by this run are staged from `Scraped/Marketplace/`
 to `To Parse/Marketplace/` after both pass validation. Existing verified WB Club
 wallet splits are retained for the same receipt, date and full price.
@@ -109,7 +113,7 @@ marketplace browser and run `poetry run python -m scripts.fetch --sources ozon -
 | `make scrape` | Both files in one browser session |
 
 Check for a `Saved ->` line per source. A missing file returns a nonzero exit code.
-The WB collector assumes 2026 for dates without a year and skips earlier years.
+WB infers missing years from the newest-first wallet history.
 Both `make fetch` and `make fetch-only` are aliases for `make scrape`.
 None of these commands starts Dagster. Download T-Bank statements manually.
 
@@ -253,7 +257,7 @@ select only the listed names in **Assets** and materialize them.
 | Update only the transactions CSV after the build | `build_imart_models` → `export_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/transactions.csv`. |
 | Update only the balances CSV after the build | `build_imart_models` → `export_assets_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/assets.csv`. |
 | Publish both CSVs and both Sheets after the build | `export_pipeline` | Rebuilds the combined views, updates Drive and Sheets, then copies the tabs to Obsidian. |
-| Refresh the vault after editing Sheets | `make export-obsidian` | Runs the `export_obsidian` job alone. Refreshes Assets, current-year transactions and P&L events. |
+| Refresh the vault after editing Sheets | `make export-obsidian` | Runs the `export_obsidian` job alone. Refreshes Assets, current and previous calendar year transactions and P&L events. |
 | Archive inputs after verification | `maintenance_pipeline` | Moves processed inputs into `Archive/` with the same folder structure. |
 | Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → Drive and Sheets → Obsidian → maintenance. |
 

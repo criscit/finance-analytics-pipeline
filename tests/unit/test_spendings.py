@@ -13,7 +13,15 @@ def test_late_arrival_duplicate_and_manual_edit() -> None:
     _, saved = plan_spendings([[*row, "a"]], [manual], {})
     movements = [[*row, "b"], [*earlier, "c"], [*row, "a"]]
     pending, updated = plan_spendings(movements, [manual], saved)
-    assert pending == [earlier, row]
+    assert pending == [[r[0], "Bank", "", "Food", "", *r[5:]] for r in (earlier, row)]
     assert plan_spendings(movements, [manual, *pending], updated) == ([], updated)
     with pytest.raises(ValueError, match="corrected"):
         plan_spendings([[*earlier, "a"]], [manual], saved)
+
+
+def test_blank_labels_preserve_free_text() -> None:
+    """Only classification placeholders become blank cells."""
+    row = ["2026-03-01", "Bank", "NONE", "NONE", "NONE", "NONE", "-10", "-1", "NONE"]
+    pending, saved = plan_spendings([[*row, "a"]], [], {})
+    assert pending == [[*row[:2], "", "", "", *row[5:]]]
+    assert plan_spendings([[*row, "a"]], pending, saved) == ([], saved)

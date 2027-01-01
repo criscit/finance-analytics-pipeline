@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import duckdb
 from dagster import AssetExecutionContext, Output, asset
@@ -37,6 +38,38 @@ def _read_tabs(titles: list[str]) -> list[list[list[Any]]]:
     return [tab.get("values", []) for tab in response["valueRanges"]]
 
 
+def _sheet_time(value: Any) -> datetime:
+    """Read a Sheets serial date or an ISO wall time."""
+    if isinstance(value, int | float):
+        return datetime(1899, 12, 30) + timedelta(seconds=round(value * 86400))
+    return datetime.fromisoformat(str(value))
+
+
+def _report_year() -> int:
+    return datetime.now(ZoneInfo("Europe/Moscow")).year
+
+
+def _annual_tabs(rows: list[list[Any]], year: int) -> dict[str, list[list[Any]]]:
+    """Split Spendings by local calendar year, preserving row order and edits."""
+    if not rows or "DateTime" not in rows[0]:
+        raise ValueError("Missing Spendings DateTime header")
+    index = rows[0].index("DateTime")
+    buckets = {year: [rows[0]], year - 1: [rows[0]]}
+    for row in rows[1:]:
+        if not any(value is not None and str(value).strip() for value in row):
+            continue
+        stamp = _sheet_time(row[index])
+        if stamp.year in buckets:
+            buckets[stamp.year].append(row)
+    if all(len(group) == 1 for group in buckets.values()):
+        raise ValueError("No current or previous year transactions in Spendings")
+    result = {"current_year_transactions.csv": buckets[year]}
+    # A shortened Sheets history must not erase the previous year's archive.
+    if len(buckets[year - 1]) > 1:
+        result["previous_year_transactions.csv"] = buckets[year - 1]
+    return result
+
+
 def _write_tab(path: Path, rows: list[list[Any]]) -> int:
     """Write populated sheet rows and return the record count."""
     if not rows or not rows[0]:
@@ -54,8 +87,7 @@ def _write_tab(path: Path, rows: list[list[Any]]) -> int:
                 # Dataview splits even quoted header fields at commas.
                 row = [str(label).replace(",", "") for label in row]
             elif date_index is not None and isinstance(row[date_index], int | float):
-                seconds = round(row[date_index] * 86400)
-                row[date_index] = datetime(1899, 12, 30) + timedelta(seconds=seconds)
+                row[date_index] = _sheet_time(row[date_index])
             writer.writerow(row)
             count += 1
     return count - 1
@@ -82,16 +114,13 @@ def _write_pnl_events(path: Path) -> int:
 def export_obsidian(context: AssetExecutionContext) -> Output[dict[str, int]]:
     """Stage all reports before replacing any vault files."""
     destination = obsidian_dir()
-    tabs = {
-        "assets.csv": os.getenv("FINANCE_ASSETS_GOOGLE_SHEET_NAME", "Assets"),
-        "current_year_transactions.csv": os.getenv(
-            "FINANCE_HISTORY_GOOGLE_SHEET_NAME", "Spendings"
-        ),
-    }
-    data = _read_tabs(list(tabs.values()))
+    assets_title = os.getenv("FINANCE_ASSETS_GOOGLE_SHEET_NAME", "Assets")
+    history_title = os.getenv("FINANCE_HISTORY_GOOGLE_SHEET_NAME", "Spendings")
+    assets, history = _read_tabs([assets_title, history_title])
+    data = {"assets.csv": assets, **_annual_tabs(history, _report_year())}
     counts = {}
     with TemporaryDirectory(dir=destination) as folder:
-        for name, rows in zip(tabs, data, strict=True):
+        for name, rows in data.items():
             counts[name] = _write_tab(Path(folder) / name, rows)
         counts["pnl_events.csv"] = _write_pnl_events(Path(folder) / "pnl_events.csv")
         for name in counts:
@@ -99,7 +128,9 @@ def export_obsidian(context: AssetExecutionContext) -> Output[dict[str, int]]:
             context.log.info(
                 "Copied %s rows from %s to %s",
                 counts[name],
-                tabs.get(name, f"view_{Path(name).stem}"),
+                {"assets.csv": assets_title, "pnl_events.csv": "view_pnl_events"}.get(
+                    name, history_title
+                ),
                 name,
             )
     return Output(counts, metadata=counts)
