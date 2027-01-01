@@ -17,7 +17,7 @@ with native as (
 ), classified as (
   {{ classify_movements('native', ref('transaction_overrides'),
                         ref('transaction_rules'), ref('dim_transaction_category'),
-                        ref('seed_map_transaction_category')) }}
+                        ref('seed_map_transaction_category'), ref('transaction_rule_matches')) }}
 )
 select t.*,
        case when t.currency = 'RUB' then t.amount_currency

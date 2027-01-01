@@ -1,13 +1,18 @@
 with inputs(movement_id, platform_name, category, description) as (
-  values ('manual', 'Bank', 'A', 'X'), ('tie', 'Bank', 'A', 'X'),
+  values ('wb', 'Bank', 'A', 'WILDBERRIES'), ('item', 'WB', 'A', 'Power adapter'),
+         ('manual', 'Bank', 'A', 'X'), ('tie', 'Bank', 'A', 'X'),
+         ('reviewed_sugar', 'Bank', 'C', 'Candy'),
          ('legacy', 'Bank', 'B', 'Y'), ('fallback', 'Bank', 'A', '123!'),
          ('repeat', 'Bank', 'C', '  КАФЕ 42   Уют! '), ('other', 'Wallet', 'C', 'кафе уют'),
          ('sub', 'Bank', 'B', 'Ozon 7'), ('type', 'Bank', 'C', 'Sweet'),
          ('none', 'Bank', 'C', 'Food'), ('mixed', 'Bank', 'C', 'Store 3'), ('sugar', 'Bank', 'C', 'Candy')
 ), overrides(movement_id, category, subcategory, expense_type, description, comment) as (
   values ('manual', 'Food', null::varchar, null::varchar, 'Edited', 'Keep')
+       , ('reviewed_sugar', 'Grocery', 'Sugar', null, 'Candy', null)
 ), samples(platform_name, source_description, expense_type, category, subcategory, description, priority) as (
-  values ('Bank', 'X', 'Needs', 'Food', 'Snack', 'New', 30),
+  values ('Bank', 'Wildberries', 'Needs', 'Marketplace', 'Electronics', 'Adapter', 30),
+         ('WB', 'Power adapter', 'Needs', 'Marketplace', 'Electronics', 'Adapter', 30),
+         ('Bank', 'X', 'Needs', 'Food', 'Snack', 'New', 30),
          ('Bank', 'X', 'Needs', 'Other', 'Snack', 'New', 30),
          ('Bank', 'X', null, 'Legacy', null, 'Old', 20),
          ('Bank', 'Y', null, 'Other', null, 'Translated', 20),
@@ -32,13 +37,16 @@ with inputs(movement_id, platform_name, category, description) as (
 ), actual as (
   {{ classify_movements('inputs', 'overrides', 'rules', 'categories', 'defaults') }}
 ), expected(movement_id, category, subcategory, expense_type, needs_review, description, comment) as (
-  values ('manual', 'Food', null, null, false, 'Edited', 'Keep'),
+  values ('wb', 'Marketplace', null, 'Needs', false, 'WILDBERRIES', null),
+         ('item', 'Marketplace', 'Electronics', 'Needs', false, 'Adapter', null),
+         ('manual', 'Food', null, null, false, 'Edited', 'Keep'),
+         ('reviewed_sugar', 'Grocery', 'Sugar', null, false, 'Candy', null),
          ('tie', 'NONE', 'Snack', 'Needs', true, 'New', null),
          ('legacy', 'Other', null, null, false, 'Translated', null),
          ('fallback', 'Food', null, 'Needs', false, '123!', null),
          ('repeat', 'Coffee', null, 'Wants', false, 'Cozy Cafe', null),
          ('other', 'Grocery', null, 'Needs', false, 'Cozy Market', null),
-         ('sub', 'Marketplace', null, 'Needs', true, 'Ozon 7', null),
+         ('sub', 'Marketplace', null, 'Needs', false, 'Ozon 7', null),
          ('type', 'Food', 'Snack', null, true, 'Sweet', null),
          ('none', 'Food', null, 'Needs', true, 'Food', null),
          ('mixed', 'Food', null, 'Needs', true, 'Store 3', null),

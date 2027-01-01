@@ -32,13 +32,15 @@ both Drive exports.
 Run `make export-obsidian` after editing Sheets to refresh the vault independently.
 It reads both tabs together with read-only access. The destination is
 `FINANCE_OBSIDIAN_DIR_HOST`, normally `goals/Finance Reports/src/`. Assets becomes
-`assets.csv` and Spendings becomes `current_year_transactions.csv`. DuckDB supplies
-`pnl_events.csv`. The dashboard reads `previous_year_transactions.csv` from a
-separate annual archive. For Dataview, the vault
+`assets.csv`. Spendings rows are split by the DateTime column into
+`current_year_transactions.csv` and `previous_year_transactions.csv` using
+the current calendar year in Europe/Moscow. Older years are skipped. When the
+sheet omits the previous year, its existing file is preserved. DuckDB supplies
+`pnl_events.csv`. For Dataview, the vault
 export strips commas from every header, e.g. `Amount, RUB` becomes `Amount RUB`.
 The CSV delimiter stays a comma. The exporter preserves commas in cell values,
 row order, calculated values, manual entries and comments. Dates
-use ISO timestamps. The vault export applies no cutoff or archive rotation.
+use ISO timestamps.
 
 ## Data flow
 
@@ -64,11 +66,45 @@ use ISO timestamps. The vault export applies no cutoff or archive rotation.
 
 ## Category rules
 
+The private `data/warehouse/transaction_match_rules.csv` lives beside DuckDB.
+Run `dbt build` with the `build_reports` selector after editing it. Without this file
+the classifier uses the original overrides, learned labels and bank defaults.
+
+Each row has these columns, in order:
+
+```csv
+rule_id,platform_name,match_type,pattern,direction,priority,is_active,valid_from,expense_type,category,subcategory,display_description,comment
+example,Bank,regex,(^| )example p[a-z0-9]+( purchase)?$,debit,60,false,2027-01-01,Wants,Entertainment,Subscription,Example,Review before enabling
+```
+
+Manual labels and edited descriptions always win. A rule can standardize an
+unchanged bank description even on a manually categorized movement.
+Explicit rules match the platform and
+direction (`debit`, `credit` or `any`) from the inclusive local transaction date.
+Exact rules use priorities 80–99 and regex rules 60–79. Higher numbers win.
+Descriptions are lowercased with whitespace collapsed. Digits and punctuation
+remain available to RE2 patterns. Matching rules at equal top priority keep
+the fields they agree on and flag conflicts in `needs_review`.
+The rule comment is private. The display description is optional.
+
+Review `prod_core.view_classification_candidates` for repeated descriptions
+with consistent manual labels. Add a draft with a unique ID and `is_active=false`.
+After building, inspect `prod_core.view_classification_rule_preview` for historical
+matches, overlaps and changes. It flags manual labels, excludes manually
+edited descriptions and includes dates
+before activation. Enable the rule and rebuild after checking the preview.
+The existing fallback order applies when no explicit rule wins.
+For generic marketplace names such as WILDBERRIES and Ozon, learned rules
+never copy a product name or subcategory to another payment. Item descriptions
+and individual manual labels remain available for product classification.
+
 1. Edit the tab-separated [category mapping](../transform/dbt/seeds/mappings/seed_map_transaction_category.csv).
    Dagster builds it as `prod_meta.map_transaction_category`. Each source name
    has one English default. For example, Супермаркеты maps to Grocery and
    Рестораны maps to Restaurants. Unmapped names pass through. A missing
-   category defaults to Uncategorized.
+   category and the legacy Uncategorized label use `NONE` in the warehouse.
+   Google Sheets leaves missing expense types, categories and subcategories
+   blank. The exporter preserves descriptions and comments verbatim.
 2. `prod_meta.map_transaction_description` matches the original platform and
    description. A nonempty category here takes priority. A supermarket purchase
    with a Coffee override becomes Coffee. The description mapping also supplies

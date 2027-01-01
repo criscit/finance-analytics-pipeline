@@ -11,7 +11,18 @@ with keyed as (
          category, subcategory, expense_type, source_description, description, priority
   from {{ samples }}
 ), preferred as (
-  select * from keyed
+  -- A marketplace name on a bank statement does not identify a product.
+  select * replace (
+    case when merchant_only then null else subcategory end as subcategory,
+    case when merchant_only then source_description else description end as description
+  )
+  from (
+    select *, description_key in (
+      'wildberries', 'wb', 'вайлдберриз', 'вб', 'ozon', 'ozonru', 'озон',
+      'aliexpress', 'avito', 'авито', 'яндекс маркет', 'яндексмаркет', 'yandex market'
+    ) as merchant_only
+    from keyed
+  )
   where description_key is not null
   qualify priority = max(priority) over (partition by platform_name, description_key)
 )
