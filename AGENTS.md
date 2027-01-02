@@ -347,6 +347,9 @@ Run `poetry run ruff check . && poetry run black . && poetry run mypy src/` befo
 
 ## Commit & Pull Request Guidelines
 
+- All changes must land in `dev` first. Check the current branch before editing. If on `main`, switch to `dev` before making changes.
+- By default, commit and push to `dev`. A request to “commit and push” targets `origin/dev`.
+- Never commit or push directly to `main`. Merge `dev` into `main` only when the user explicitly requests it.
 - Use imperative, capitalized commit messages (`Add mart layer for crypto`, not `added mart layer`)
 - Squash WIP commits before review
 - Split cross-cutting changes into focused commits
