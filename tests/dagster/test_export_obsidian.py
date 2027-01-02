@@ -30,6 +30,9 @@ def test_annual_export(tmp_path: Path) -> None:
             'p' portfolio,'a' instrument,1 seq,80 current_usd_rub;
         """
         )
+        old_folder = tmp_path / "src"
+        old_folder.mkdir()
+        (old_folder / "assets.csv").write_text("obsolete snapshot")
         publish(db, tmp_path, 2026)
         path = tmp_path / "Finance 2026.xlsx"
         book = load_workbook(path)

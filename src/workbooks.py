@@ -1,6 +1,5 @@
 """Annual local finance workbooks."""
 
-import csv
 import math
 import os
 from collections import defaultdict
@@ -28,60 +27,18 @@ MANAGED = "finance-analytics-pipeline"
 Row = tuple[Any, ...]
 
 
-def _legacy(path: Path, header: list[str]) -> list[Row]:
-    """Import the last local snapshot only when initializing the vault."""
-    if not path.exists():
-        return []
-    with path.open(encoding="utf-8-sig", newline="") as stream:
-        reader = csv.reader(stream)
-        if next(reader) != header:
-            raise ValueError(f"Unexpected columns in {path}")
-        return [
-            tuple(
-                (
-                    (
-                        datetime.fromisoformat(v)
-                        if h == "DateTime"
-                        else float(v) if h.startswith("Amount ") or h == "APY %" else v
-                    )
-                    if v
-                    else None
-                )
-                for h, v in zip(header, row, strict=True)
-            )
-            for row in reader
-            if any(row)
-        ]
-
-
-def _key(row: Row) -> Row:
-    return (row[0].replace(microsecond=0), row[1], *(round(float(v or 0), 2) for v in row[6:8]))
-
-
-def _merge(rows: list[Row], existing: list[Row], legacy: bool) -> list[Row]:
+def _merge(rows: list[Row], existing: list[Row]) -> list[Row]:
     pending = {r[-1]: r for r in rows}
     if len(pending) != len(rows) or not all(pending):
         raise ValueError("Missing or repeated movement_id")
-    index: dict[Row, list[Row]] = defaultdict(list)
-    if legacy:
-        for r in rows:
-            index[_key(r)].append(r)
     result = []
-    for original in existing:
-        row = original
-        if legacy:
-            candidates = index[_key(row)]
-            match = next(
-                (r for r in candidates if r[5] == row[5]), candidates[0] if candidates else None
-            )
-            if match:
-                candidates.remove(match)
-            row = (*row, match[-1] if match else None)
+    for row in existing:
         if row[-1]:
             source = pending.pop(row[-1], None)
             if (
                 not source
-                or _key(row)[:2] != _key(source)[:2]
+                or row[0].replace(microsecond=0) != source[0].replace(microsecond=0)
+                or row[1] != source[1]
                 or not all(_same(row[i], source[i]) for i in (6, 7))
             ):
                 raise ValueError(f"Review corrected or duplicate Spendings movement {row[-1]}")
@@ -223,17 +180,6 @@ def _discover(root: Path, archive: Path) -> dict[int, Path]:
     return paths
 
 
-def _initial_rows(root: Path, paths: dict[int, Path]) -> tuple[dict[int, list[Row]], list[Row]]:
-    legacy: dict[int, list[Row]] = defaultdict(list)
-    manual = []
-    if not paths:
-        for file in ("previous_year_transactions.csv", "current_year_transactions.csv"):
-            for row in _legacy(root / "src" / file, SPENDING[:-1]):
-                legacy[row[0].year].append(row)
-        manual = [r for r in _legacy(root / "src/assets.csv", ASSETS) if r[9] != MANAGED]
-    return legacy, manual
-
-
 def _stage(book: Any, tmp: Path, root: Path) -> None:
     book.save(tmp)
     with ZipFile(tmp) as z:
@@ -251,8 +197,8 @@ def publish(db: duckdb.DuckDBPyConnection, root: Path, year: int) -> dict[str, i
     archive.mkdir(exist_ok=True)
     paths = _discover(root, archive)
     spending, pnl, columns, assets, valuation = _reports(db)
-    legacy, manual = _initial_rows(root, paths)
-    years = sorted({year, *paths, *spending, *pnl, *legacy})
+    manual: list[Row] = []
+    years = sorted({year, *paths, *spending, *pnl})
     versions = {p: _version(p) for p in paths.values()}
     staged = []
     counts = {}
@@ -264,8 +210,8 @@ def publish(db: duckdb.DuckDBPyConnection, root: Path, year: int) -> dict[str, i
             book = load_workbook(source) if y in paths else Workbook()
             if y not in paths:
                 book.remove(book.active)
-            existing = _rows(book, "Spendings", SPENDING) if paths else legacy[y]
-            movements = _merge(spending[y], existing, not paths)
+            existing = _rows(book, "Spendings", SPENDING)
+            movements = _merge(spending[y], existing)
             if any(row[0].year != y for row in movements):
                 raise ValueError(f"Misplaced transaction in {source}")
             changed = _write(book, "Spendings", SPENDING, movements)
