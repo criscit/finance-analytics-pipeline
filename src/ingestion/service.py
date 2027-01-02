@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -34,8 +35,17 @@ def validate_marketplace_snapshot(
     ):
         raise ValueError("Incomplete marketplace snapshot")
     if table == "ozon_transactions":
-        if incoming["operation_id"].isna().any():
+        ids = incoming["operation_id"].astype("string").str.strip()
+        if ids.isna().any() or ids.eq("").any():
             raise ValueError("Missing Ozon operation ID")
+        # Match the staging casts before replacing the previous snapshot.
+        duplicate = con.execute(
+            """select 1 from incoming
+               group by trim(operation_id), cast(nullif(order_item_num, '') as integer)
+               having count(*) > 1 limit 1"""
+        ).fetchone()
+        if duplicate:
+            raise ValueError("Duplicate Ozon operation and item number")
         key = "operation_id"
     else:
         key = """case
@@ -112,7 +122,7 @@ class IngestionSourceConfig:
     leaf_label: str
     structure_hint: str
     leaf_options_factory: Callable[[Path], LeafIngestionOptions] | None = None
-    excluded_tables: frozenset[str] = frozenset()
+    marketplace_only: bool = False
 
 
 @dataclass
@@ -122,6 +132,7 @@ class ProcessingContext:
     con: duckdb.DuckDBPyConnection
     context: IngestionContext
     log: Any
+    digests: dict[Path, tuple[tuple[int, int], str]] = field(default_factory=dict)
 
 
 @dataclass
@@ -134,6 +145,48 @@ class MergePendingState:
 
 def _default_leaf_options(_: Path) -> LeafIngestionOptions:
     return LeafIngestionOptions()
+
+
+def _register_duplicate(
+    pctx: ProcessingContext, file_path: Path, file_md5: str, table: str | None
+) -> None:
+    """Track renamed marketplace snapshots for archival."""
+    if table in MARKETPLACE_SNAPSHOTS:
+        # A fresh filename with identical content still needs its own archive entry.
+        relative = file_path.relative_to(pctx.context.finance_data_root).as_posix()
+        pctx.con.execute(
+            """
+            insert into prod_meta.ingest_ledger
+                (source_system_nm, table_nm, file_path, file_size, md5, processed_at)
+            select source_system_nm, table_nm, ?, file_size, md5, processed_at
+            from prod_meta.ingest_ledger
+            where table_nm = ? and md5 = ?
+              and not exists (
+                  select 1 from prod_meta.ingest_ledger
+                  where file_path = ? and archived_at is null
+              )
+            order by processed_at desc limit 1
+            """,
+            [relative, table, file_md5, relative],
+        )
+
+
+def _stable_digest(pctx: ProcessingContext, path: Path) -> str | None:
+    """Wait only for recently modified files and verify the version across hashing."""
+    before = path.stat()
+    version = (before.st_mtime_ns, before.st_size)
+    cached = pctx.digests.get(path)
+    if cached and cached[0] == version:
+        return cached[1]
+    wait = pctx.context.stability_seconds
+    if time.time() - before.st_mtime < wait and not is_file_stable(path, wait):
+        return None
+    digest = md5_hash(path)
+    after = path.stat()
+    if version != (after.st_mtime_ns, after.st_size):
+        return None
+    pctx.digests[path] = (version, digest)
+    return digest
 
 
 def _prepare_file_ingestion(
@@ -159,34 +212,16 @@ def _prepare_file_ingestion(
             )
         return FileCheckResult(status="unsupported", reason=reason)
 
-    if not is_file_stable(file_path, pctx.context.stability_seconds):
+    if (file_md5 := _stable_digest(pctx, file_path)) is None:
         pctx.log.info("Skipping unstable file: %s", file_path)
         return FileCheckResult(status="skipped", reason="unstable")
 
-    file_md5 = md5_hash(file_path)
     already_ingested = pctx.con.execute(
         "select 1 from prod_meta.ingest_ledger where md5 = ?",
         [file_md5],
     ).fetchone()
     if already_ingested:
-        if table in MARKETPLACE_SNAPSHOTS:
-            # A fresh filename with identical content still needs its own archive entry.
-            relative = file_path.relative_to(pctx.context.finance_data_root).as_posix()
-            pctx.con.execute(
-                """
-                insert into prod_meta.ingest_ledger
-                    (source_system_nm, table_nm, file_path, file_size, md5, processed_at)
-                select source_system_nm, table_nm, ?, file_size, md5, processed_at
-                from prod_meta.ingest_ledger
-                where table_nm = ? and md5 = ?
-                  and not exists (
-                      select 1 from prod_meta.ingest_ledger
-                      where file_path = ? and archived_at is null
-                  )
-                order by processed_at desc limit 1
-                """,
-                [relative, table, file_md5, relative],
-            )
+        _register_duplicate(pctx, file_path, file_md5, table)
         pctx.log.info("Already ingested MD5=%s; skipping %s", file_md5, file_path)
         return FileCheckResult(status="skipped", reason="already ingested")
 
@@ -455,10 +490,9 @@ def _should_drop_table_for_fresh_load(
         if file_ext not in pctx.context.supported_extensions:
             continue
 
-        if not is_file_stable(file_path, pctx.context.stability_seconds):
+        if (file_md5 := _stable_digest(pctx, file_path)) is None:
             continue
 
-        file_md5 = md5_hash(file_path)
         already_ingested = pctx.con.execute(
             "select 1 from prod_meta.ingest_ledger where md5 = ?",
             [file_md5],
@@ -669,11 +703,18 @@ def run_ingestion(
     if not root_path.exists():
         raise ValueError(f"No To Parse folder found at {root_path}")
 
-    con = duckdb.connect(context.duckdb_path)
-    ensure_meta_schema(con)
-    pctx = ProcessingContext(con=con, context=context, log=log)
+    with duckdb.connect(context.duckdb_path) as con:
+        ensure_meta_schema(con)
+        pctx = ProcessingContext(con=con, context=context, log=log)
+        return _load_local(pctx, config, 0)
 
-    ingested = skipped = errors = unsupported = 0
+
+def _load_local(
+    pctx: ProcessingContext, config: IngestionSourceConfig, skipped: int
+) -> dict[str, int]:
+    con, context, log = pctx.con, pctx.context, pctx.log
+    root_path = config.root_path
+    ingested = errors = unsupported = 0
     seen_tables: set[str] = set()
     options_factory = config.leaf_options_factory or _default_leaf_options
 
@@ -711,7 +752,7 @@ def run_ingestion(
 
         for leaf_dir in leaf_dirs:
             table_nm = extract_table_name_from_dir(leaf_dir, root_path)
-            if table_nm in config.excluded_tables:
+            if (table_nm in MARKETPLACE_SNAPSHOTS) != config.marketplace_only:
                 log.warning("Skipping %s outside the %s input scope", leaf_dir, config.name)
                 skipped += 1
                 continue
@@ -749,7 +790,6 @@ def run_ingestion(
             unsupported += u
             errors += err_count
 
-    con.close()
     log.info(
         "%s ingestion complete. Ingested=%d, Skipped=%d, Unsupported=%d, Errors=%d",
         config.name,

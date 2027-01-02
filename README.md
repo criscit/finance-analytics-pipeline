@@ -8,7 +8,7 @@
 Set up the [desktop connection](#monthly-marketplace-collection) once.
 Manual collection is still available via `make scrape`.
 
-Open **`<FINANCE_DIR_HOST>/To Parse/`**. Each row gives the source folder.
+Open **`To Parse/`**. Each row gives the source folder.
 Put each export in the named subfolder inside it.
 
 | Source folder | For transaction history, add only activity since the last export | For current balances, refresh each position you track |
@@ -25,7 +25,7 @@ balances, you only need the snapshot files. A platform can still hold assets
 even if you made no trades this month.
 
 Check the latest `transacted_at` for each `platform_name` in
-`<FINANCE_DIR_HOST>/Results/transactions.csv` against your account history. Cover any missed months.
+`prod_integration_mart.view_transactions` against your account history. Cover any missed months.
 Check each activity type separately because a recent deposit does not prove that
 the trade history is complete. See [statement formats](#transaction-history),
 [balance formats](#current-balances) and [excluded inputs](#inputs-outside-the-two-reports).
@@ -45,7 +45,7 @@ until reconciled. This export does not run with `make monthly`.
 Run `make build-fns` to validate the saved CSV, archive it by content hash,
 replace `prod_raw.fns_items` and build `fns_items` in `prod_stg`, `prod_core`
 and `prod_mart`. Repeating the same snapshot skips raw ingestion.
-The job stops at mart and does not export to Sheets.
+The job stops at mart and leaves the workbooks unchanged.
 
 Use `receipt_item_bk` for line identity and `receipt_bk` for receipt totals.
 `item_amt_rub` is the fiscal line value. Filter by `operation_kind` and
@@ -68,19 +68,18 @@ Only one-to-one matches with exact RUB totals and named items replace bank
 rows. The original timestamp and category apply to every line. Cashback is
 allocated by line value with the rounding remainder on the largest item.
 Use `bank_transaction_bk` to group lines back into a bank transaction.
-Previously exported rows in Sheets require separate reconciliation.
+Review changes to previously exported transactions before publishing.
 
 ## Monthly marketplace collection
 
 After the one-time setup below, run **`make monthly`** from the project root.
-It starts a one-off Docker worker and runs the full job, including CSV and
-Google Sheets exports, the Obsidian copies and archiving. No separate `make scrape` or `make up` is needed.
+It starts a one-off Docker worker and runs the full job, including annual XLSX exports to Obsidian and archiving. No separate `make scrape` or `make up` is needed.
 
 On the Linux desktop, run `make fetch-install` and `make install-marketplace-socket`
 from the project root. Repeat the socket installation if the project or Poetry
 environment moves. The systemd user socket lives in the existing Dagster home
 mount. It starts the collector on demand in the signed-in desktop session.
-Keep Google Drive mounted and Chrome available. WB requires a visible session.
+Keep Chrome available. WB requires a visible session.
 Resolve any authentication prompts in Chrome. The host job times out after 45 minutes.
 
 `monthly_full_pipeline` starts with `scrape_marketplaces` (WB then Ozon),
@@ -106,7 +105,7 @@ Run on the host from the repository root. Install dependencies once with
 `--headless` before opening the browser. For a hidden Ozon run, close the
 marketplace browser and run `poetry run python -m scripts.fetch --sources ozon --headless`.
 
-| Command | CSV under `<FINANCE_DIR_HOST>/Scraped/Marketplace/` |
+| Command | CSV under `Scraped/Marketplace/` |
 |---|---|
 | `make scrape-wb` | `WB/transactions/wb_YYYYMMDD_HHMMSS.csv` |
 | `make scrape-ozon` | `Ozon/transactions/ozon_YYYYMMDD_HHMMSS.csv` |
@@ -150,28 +149,13 @@ the account before restarting. Clear `OZON_PIN_BACKEND` to disable autofill.
 
 ## Monthly run
 
-1. Open `.env` in the repository root and find `FINANCE_DIR_HOST`. This is the finance
-   folder on your computer. Resolve relative paths from the repository root.
-   [First setup](#first-setup) covers Docker and Google Sheets.
-2. Collect the exports listed above for the sources you want to update. On an existing warehouse,
-   you can leave unchanged sources alone. Finish copying or syncing before the run.
-3. [Run the build](#run-the-pipeline) and check the ingestion counts. Choose CSV only,
-   CSV plus Sheets, or the full monthly job with archiving.
-4. Open `<FINANCE_DIR_HOST>/Results/transactions.csv` or `<FINANCE_DIR_HOST>/Results/assets.csv` in the reports folder.
-   Check the platform, dates and amounts before running separate maintenance.
-
-**Example — update T-Bank spending.** If `FINANCE_DIR_HOST=/home/me/Finance`,
-save the original semicolon-separated statement as
-`/home/me/Finance/To Parse/Bank/T-Bank/transactions/2026-11.csv`.
-Run `build_finance_data_pipeline`, then `export_pipeline` for Drive, Sheets and Obsidian.
-Check the T Bank rows in `<FINANCE_DIR_HOST>/Results/transactions.csv`.
+1. Save statements in `Finance Reports/data/To Parse/` under the source folders listed above.
+2. Run `make monthly` to collect marketplace data, build the warehouse, publish annual workbooks and archive inputs.
+3. Check the dashboards in `Finance Reports/`.
 
 ## Transaction history
 
-Set `FINANCE_REPORT_START_DATE` in `.env` to the first included date for
-transaction CSV and Sheets exports. DuckDB retains the full history. See the
-[Spendings report](docs/spendings-report.md) for currency conversion, manual
-comments and how to rebuild the report.
+`FINANCE_REPORT_START_DATE` controls marketplace collection. The [annual reports](docs/spendings-report.md) include all years present in DuckDB.
 
 Use the original export with its header and column order intact. CSV files use UTF-8.
 Click an export name for its exact column positions and parsing rules. A matching
@@ -236,7 +220,10 @@ can still show its previous balance in the combined report.
 - [Ozon](data/contracts/ozon_transactions.yaml) and [WB](data/contracts/wb_transactions.yaml)
   use full snapshots. Put one complete v2 CSV per source in
   `To Parse/Marketplace/WB/transactions/` or `To Parse/Marketplace/Ozon/transactions/`
-  and run `ingest_marketplace`. The selectors `run_wb_transactions` and
+  and run `ingest_marketplace`. This is the only input for Ozon Bank, including
+  purchases, refunds and top-ups. Keep legacy bank exports outside `To Parse`.
+  Each Ozon operation ID and item number must be unique within the snapshot.
+  The selectors `run_wb_transactions` and
   `run_ozon_transactions` rebuild staging, core and mart tables. Run
   `build_imart_models` after both marts pass to refresh rates. The unified export reads
   `prod_integration_mart.view_transactions` for banks, crypto, WB and Ozon.
@@ -253,13 +240,10 @@ select only the listed names in **Assets** and materialize them.
 
 | Goal | What to run, in order | Effect |
 |---|---|---|
-| Load new files and inspect the warehouse | `build_finance_data_pipeline` | Scans all three input trees, checks raw data, builds dbt models and checks marts. Leaves CSVs and Sheets unchanged. |
-| Update only the transactions CSV after the build | `build_imart_models` → `export_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/transactions.csv`. |
-| Update only the balances CSV after the build | `build_imart_models` → `export_assets_csv_snapshot` | Writes `<FINANCE_DIR_HOST>/Results/assets.csv`. |
-| Publish both CSVs and both Sheets after the build | `export_pipeline` | Rebuilds the combined views, updates Drive and Sheets, then copies the tabs to Obsidian. |
-| Refresh the vault after editing Sheets | `make export-obsidian` | Runs the `export_obsidian` job alone. Refreshes Assets, current and previous calendar year transactions and P&L events. |
+| Load new files and inspect the warehouse | `build_finance_data_pipeline` | Scans all three input trees, checks raw data, builds dbt models and checks marts. Leaves reports unchanged. |
+| Publish annual XLSX reports | `export_pipeline` | Rebuilds the integration views and updates the vault. |
 | Archive inputs after verification | `maintenance_pipeline` | Moves processed inputs into `Archive/` with the same folder structure. |
-| Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → Drive and Sheets → Obsidian → maintenance. |
+| Run all stages in one go | `monthly_full_pipeline` | Collect WB and Ozon → build → XLSX → Obsidian → maintenance. |
 
 **Before running maintenance**, check the contents of every `assets/` and `earn/`
 folder. Maintenance moves all files there, including snapshots skipped by ingestion.
@@ -279,59 +263,16 @@ docker compose exec -T etl-dagster-dbt-worker \
 
 Replace the job name with `export_pipeline` or `maintenance_pipeline` as needed.
 
-## Verify the update
-
-| Check | Where to look |
-|---|---|
-| Files recognized | In the Dagster run, inspect `ingest_crypto`, `ingest_marketplace` and `ingest_bank` for ingested, skipped, unsupported and error counts. |
-| Correct model ran | In `build_dbt_models`, look for the selector matching the contract, e.g. `run_t_bank_transactions`. |
-| Drive CSV contents | Both files in `Results/` are complete DuckDB exports with native column names. Transactions use the configured start date. |
-| Previous export | Technical CSVs and manifests live in `<FINANCE_DIR_HOST>/Archive/Bank/Exports/YYYYMMDD/`. Annual transaction files stay in `Results/Archive/`. |
-| Obsidian | `<FINANCE_OBSIDIAN_DIR_HOST>/assets.csv` mirrors Assets and `current_year_transactions.csv` mirrors Spendings, including manual rows and evaluated formulas. Make edits in Sheets. |
-| Google Sheets | Transactions append only rows newer than each platform's latest timestamp already in the sheet. Assets replace rows tagged `finance-analytics-pipeline` when the export has data. |
-
-**Missing or stale data**
-
-- **Nothing was ingested.** Confirm the two folder levels after `Bank/`, `Crypto/`
-  or `Marketplace/`, the lowercase extension, the filename pattern and separator.
-  Extract ZIPs first. A PDF statement cannot be ingested. Files must stay the same
-  size for eight seconds. Check the logs for an already ingested MD5.
-- **The build succeeded but the CSV is old.** Run the relevant export step.
-  The build selects tables with ledger entries from the last 24 hours. An older
-  table may need its [dbt selector](transform/dbt/selectors.yml) run explicitly.
-- **An export fails on a missing table.** Both integration views build together.
-  A fresh warehouse needs the referenced source marts, even for a single CSV.
-  Check the missing relation against the [transactions](transform/dbt/models/integration_marts/imart_bind_transactions.sql)
-  and [assets](transform/dbt/models/integration_marts/imart_bind_assets.sql) SQL.
-- **A backfill appears in CSV but not Sheets.** Compare the platform's latest
-  timestamp in Sheets with the backfilled rows. Older or equal timestamps are
-  skipped. Repeating the export will not append those rows.
-
 ## First setup
 
-1. Install Docker with Compose. From the repository root, copy
-   [env.example](env.example) to `.env` if you do not already have one.
-2. Set `FINANCE_DIR_HOST` to an existing host directory accessible to Docker.
-   Use forward slashes on Windows, e.g. `G:/Finance`. Keep
-   `FINANCE_DATA_DIR_CONTAINER=/app/data/finance`. The two paths are the same
-   folder on opposite sides of the [Docker mount](docker-compose.yml).
-   Create the vault directory and set `FINANCE_OBSIDIAN_DIR_HOST` to its path,
-   e.g. `../../../obsidian/goals/Finance Reports/src`. Compose mounts that
-   directory at `/app/obsidian`. Drive exports use the existing finance mount.
-3. For Sheets, put the service account JSON in `data/credentials/`, set
-   `GOOGLE_SA_JSON_PATH` to its path under `/app/data/credentials/`, set
-   `FINANCE_GOOGLE_SPREADSHEET_ID` and give the service account edit access.
-   Configure the history tab and table via `FINANCE_HISTORY_GOOGLE_SHEET_NAME`
-   and `FINANCE_HISTORY_GOOGLE_TABLE_NAME`. Configure the assets tab and table via
-   `FINANCE_ASSETS_GOOGLE_SHEET_NAME` and `FINANCE_ASSETS_GOOGLE_TABLE_NAME`. Keep credentials and `.env` out of Git.
-4. Run the following commands. Use `docker compose up -d` again after changing
-   the environment or mounts so Compose can recreate the service.
+Copy `env.example` to `.env`. Set `FINANCE_OBSIDIAN_DIR_HOST` to the local `Finance Reports` folder and `FINANCE_DIR_HOST` to its `data` directory. Create both before starting Docker. Keep original statements in `data/To Parse`, scraper snapshots in `data/Scraped` and processed inputs in `data/Archive`.
+
+The current workbook is `Finance Reports/Finance YYYY.xlsx`. Earlier years live in `Finance Reports/Archive/`. DataviewJS reads XLSX directly. See [annual reports](docs/spendings-report.md) for manual edits and year selection.
 
 ```bash
 docker compose config --quiet
 docker compose up --build -d
 docker compose ps
-docker compose exec -T etl-dagster-dbt-worker ls -la /app/data/finance
 ```
 
 The warehouse lives at `data/warehouse/analytics.duckdb` with the example
@@ -348,7 +289,7 @@ can replace raw tables on fresh loads, and `data/raw/` is a Parquet cache.
 | Business rules or balances | [Core models](transform/dbt/models/core/), [snapshots](transform/dbt/snapshots/) and [marts](transform/dbt/models/marts/) |
 | Which sources appear in each report | [Integration views](transform/dbt/models/integration_marts/) |
 | Quality checks | [Dagster checks](orchestration/assets_quality_ge.py) and [Great Expectations setup](orchestration/quality_gx/) |
-| Output destinations and archiving | [CSV](orchestration/assets_export_csv.py), [transactions sheet](orchestration/assets_export_sheets.py), [assets sheet](orchestration/assets_export_assets_sheets.py), [Obsidian](orchestration/assets_export_obsidian.py) and [maintenance](orchestration/assets_maintenance.py) |
+| Output destinations and archiving | [Workbooks](src/workbooks.py) and [maintenance](orchestration/assets_maintenance.py) |
 
 For a new source, match the folder pair to the contract stem, e.g.
 `T-Bank/transactions` → `t_bank_transactions.yaml`. Add the source definition,

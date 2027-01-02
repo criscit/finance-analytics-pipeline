@@ -50,6 +50,32 @@ except ImportError:
     pytest.skip("orchestration module not available", allow_module_level=True)
 
 
+def test_ozon_uses_only_marketplace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only the marketplace asset may process Ozon Bank transactions."""
+    from dataclasses import replace
+    from unittest.mock import MagicMock
+
+    from orchestration.assets_ingest import BANK_CONFIG, MARKETPLACE_CONFIG
+    from src.ingestion import IngestionContext, run_ingestion
+
+    monkeypatch.setenv("DATA_CONTRACTS_PATH", str(Path("data/contracts").resolve()))
+    context = IngestionContext(str(tmp_path / "test.duckdb"), tmp_path, stability_seconds=0)
+    for config in (BANK_CONFIG, MARKETPLACE_CONFIG):
+        root = tmp_path / "To Parse" / config.name
+        folder = root / "Ozon" / "transactions"
+        folder.mkdir(parents=True)
+        (folder / "ozon.csv").write_text("legacy")
+        with patch("src.ingestion.service._process_table_files", return_value=(1, 0, 0, 0)) as load:
+            result = run_ingestion(replace(config, root_path=root), context, MagicMock())
+            if config is BANK_CONFIG:
+                load.assert_not_called()
+                assert result["skipped"] == 1
+            else:
+                load.assert_called_once()
+                assert load.call_args.args[2] == folder
+                assert result["ingested"] == 1
+
+
 class TestUtilityFunctions:
     """Test utility functions for ingestion."""
 

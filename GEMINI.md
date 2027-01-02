@@ -11,7 +11,7 @@ A local, lake-less data pipeline for personal finance analytics using:
 - **Great Expectations**: Data quality validation
 - **Poetry**: Dependency management
 
-The pipeline runs entirely locally in Docker with no cloud dependencies (except optional Google Sheets export).
+The pipeline reads local files and publishes annual XLSX reports in Obsidian.
 
 ### Docker Configuration
 
@@ -131,10 +131,10 @@ The pipeline consists of 4 main orchestrated jobs:
    - Ingest bank & crypto data → Quality checks (raw) → dbt models (stg/core/mart) → Quality checks (marts)
 
 2. **Export Pipeline** (`export_pipeline`):
-   - Build integration marts → Export to CSV & Google Sheets
+   - Build integration marts → Export to annual XLSX workbooks
 
 3. **Maintenance Pipeline** (`maintenance_pipeline`):
-   - Archive processed files and cleanup old exports
+   - Archive processed files
 
 4. **Monthly Full Pipeline** (`monthly_full_pipeline`):
    - Runs all 3 pipelines in sequence on the 1st of each month at 06:00
@@ -156,12 +156,12 @@ Example contract location: `data/contracts/bakai_transactions.yaml`
 The ingestion system (`src/ingestion/service.py`) is a reusable, configurable workflow:
 
 **Directory Structure**:
-- Bank data: `{FINANCE_DIR}/To Parse/Bank/{source}/{data_type}/`
-- Crypto data: `{FINANCE_DIR}/To Parse/Crypto/{platform}/{transaction_type}/`
+- Bank data: `{FINANCE_DIR_HOST}/To Parse/Bank/{source}/{data_type}/`
+- Crypto data: `{FINANCE_DIR_HOST}/To Parse/Crypto/{platform}/{transaction_type}/`
 
 **Key Features**:
 - **Idempotent**: MD5-based deduplication via `prod_meta.ingest_ledger`
-- **File stability checks**: Waits 8 seconds before processing to ensure uploads complete
+- **File stability checks**: Wait for recent inputs and verify size and mtime across hashing.
 - **Caching**: Converts CSV/XLSX to Parquet cache (stored in `data/raw/`)
 - **Flexible**: Supports latest-only mode (for snapshots like "Assets") or merge-pending mode (for transaction history)
 - **Contract-driven**: Reads schema and parsing rules from data contracts
@@ -200,7 +200,7 @@ All models materialize as tables except integration marts (views).
 
 ### DuckDB Schemas
 
-- `prod_meta`: Metadata tables (ingest_ledger for file tracking, export_bookmarks for incremental exports)
+- `prod_meta`: Metadata tables (ingest_ledger for file tracking)
 - `prod_raw`: Raw ingested data (text columns only + `__load_key`, `processed_at`)
 - `prod_stg`: Staging tables from dbt
 - `prod_core`: Core tables from dbt
@@ -218,15 +218,9 @@ Configuration: `data/quality/gx/great_expectations.yml`
 
 ### Export System
 
-**CSV Exports** (`orchestration/assets_export_csv.py`):
-- Creates dated snapshots: `{FINANCE_DIR}/exports/csv/{date}/data.csv`
-- Maintains `latest.csv` symlink/copy
-- Includes `manifest.json` with row count, MD5, timestamps
-
-**Google Sheets Exports** (`orchestration/assets_export_sheets.py`):
-- Incremental exports using high-watermark (latest transaction_dt)
-- Bookmark stored in `prod_meta.export_bookmarks`
-- Column mapping: `get_duckdb_to_sheets_column_mapping()` in `src/duckdb_utils.py`
+`build_imart_models` publishes DuckDB views to `Finance YYYY.xlsx` in the vault.
+Previous years live in `Archive/`. Preserve manual rows and hidden movement IDs.
+See [annual reports](docs/spendings-report.md).
 
 ## Key Patterns
 
@@ -237,8 +231,8 @@ Configuration: `data/quality/gx/great_expectations.yml`
    - Set target table: `prod_raw.{source}_{type}`
 
 2. **Place data files** in appropriate directory:
-   - Bank: `{FINANCE_DIR}/To Parse/Bank/{source}/{type}/`
-   - Crypto: `{FINANCE_DIR}/To Parse/Crypto/{source}/{type}/`
+   - Bank: `{FINANCE_DIR_HOST}/To Parse/Bank/{source}/{type}/`
+   - Crypto: `{FINANCE_DIR_HOST}/To Parse/Crypto/{source}/{type}/`
 
 3. **Create dbt models**:
    - Staging: `transform/dbt/models/staging/{source}/stg_load_{source}_{type}.sql`
@@ -284,17 +278,12 @@ Required variables in `.env`:
 
 ```bash
 # Data directories
-FINANCE_DIR_HOST=G:/USER/DATA/FINDNA  # Windows path with forward slashes
+FINANCE_DIR_HOST="../../../obsidian/goals/Finance Reports/data"
 FINANCE_DATA_DIR_CONTAINER=/app/data/finance
+FINANCE_OBSIDIAN_DIR_HOST="../../../obsidian/goals/Finance Reports"
 
 # Export configuration
 FINANCE_HISTORY_EXPORT_TABLE=prod_integration_mart.view_transactions
-
-# Google Sheets (optional)
-GOOGLE_SA_JSON_PATH=/app/data/credentials/finance-sheets-writer-prod-sa.json
-FINANCE_GOOGLE_SPREADSHEET_ID=your_spreadsheet_id
-FINANCE_HISTORY_GOOGLE_SHEET_NAME=Spendings
-FINANCE_HISTORY_GOOGLE_TABLE_NAME="Spendings Log"
 
 # DuckDB
 DUCKDB_PATH=/app/data/warehouse/analytics.duckdb
@@ -333,7 +322,7 @@ Run `poetry run ruff check . && poetry run black . && poetry run mypy src/` befo
 │       └── seeds/             # Column mappings and reference data
 ├── src/
 │   ├── ingestion/             # Contract-driven ingestion service
-│   ├── export/                # CSV and Google Sheets exporters
+│   ├── workbooks.py           # Annual XLSX reports
 │   ├── duckdb_utils.py        # DuckDB helper functions
 │   └── utils.py               # General utilities
 ├── tests/

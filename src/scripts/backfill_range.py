@@ -39,8 +39,7 @@ def backfill_range(start_date: str, end_date: str, assets: list[str] | None = No
             "ingest_csv_to_duckdb",
             "dbt_build_models",
             "run_ge_checkpoints",
-            "export_csv_snapshot",
-            "export_to_google_sheets",
+            "build_imart_models",
         ]
 
     logger.info("Starting backfill from {} to {}", start_date, end_date)

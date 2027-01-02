@@ -10,14 +10,8 @@ services:
       - FINANCE_DATA_DIR_CONTAINER=${FINANCE_DATA_DIR_CONTAINER}
       - FINANCE_OBSIDIAN_DIR=/app/obsidian
       - FINANCE_ASSETS_EXPORT_TABLE=${FINANCE_ASSETS_EXPORT_TABLE:-prod_integration_mart.view_assets}
-      - FINANCE_ASSETS_GOOGLE_SHEET_NAME=${FINANCE_ASSETS_GOOGLE_SHEET_NAME:-Assets}
-      - FINANCE_ASSETS_GOOGLE_TABLE_NAME=${FINANCE_ASSETS_GOOGLE_TABLE_NAME:-Assets}
       - FINANCE_HISTORY_EXPORT_TABLE=${FINANCE_HISTORY_EXPORT_TABLE}
       - FINANCE_REPORT_START_DATE=${FINANCE_REPORT_START_DATE:?Set FINANCE_REPORT_START_DATE in .env}
-      - GOOGLE_SA_JSON_PATH=${GOOGLE_SA_JSON_PATH}
-      - FINANCE_GOOGLE_SPREADSHEET_ID=${FINANCE_GOOGLE_SPREADSHEET_ID}
-      - FINANCE_HISTORY_GOOGLE_SHEET_NAME=${FINANCE_HISTORY_GOOGLE_SHEET_NAME}
-      - FINANCE_HISTORY_GOOGLE_TABLE_NAME=${FINANCE_HISTORY_GOOGLE_TABLE_NAME}
       - DBT_DIR=${DBT_DIR}
       - DBT_PROFILES_DIR=${DBT_PROFILES_DIR}
       # Keep dbt's cached relative seed paths local to this worker.
@@ -28,7 +22,6 @@ services:
     volumes:
       # Dagster CLI loads /app/.env over Compose settings in older worker images.
       - /dev/null:/app/.env:ro
-      # Finance sources, Results and technical snapshots on Google Drive.
       - type: bind
         source: ${FINANCE_DIR_HOST}
         target: ${FINANCE_DATA_DIR_CONTAINER}
@@ -68,10 +61,7 @@ services:
       - type: bind
         source: ./data/raw
         target: /app/data/raw
-      - type: bind
-        source: ./data/credentials
-        target: /app/data/credentials
-        read_only: true
+
     command: bash -lc "dagster dev -h 0.0.0.0 -p 3000 -m orchestration.repo"
     ports:
       - "3000:3000"

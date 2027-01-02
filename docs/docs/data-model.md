@@ -214,17 +214,7 @@ CSV Files → stg_events → core_events → marts.bank_finance_analytics
 
 ## Export Schema
 
-### CSV Export Format
-```csv
-id,user_id,event_type,updated_at,metric_1,metric_2
-1,101,page_view,2024-01-01 10:00:00,100,50
-2,102,click,2024-01-01 10:05:00,150,75
-```
-
-### Google Sheets Format
-- Same column structure as CSV
-- Incremental updates only
-- Header row included on first write
+Annual XLSX workbooks contain Spendings and PnL. The current workbook includes Assets.
 
 ## Data Retention
 
@@ -233,15 +223,9 @@ id,user_id,event_type,updated_at,metric_1,metric_2
 - Used for idempotency checks
 - Includes file metadata (size, MD5, timestamp)
 
-### Export Bookmarks
-- Tracks last exported record per dataset
-- Enables incremental exports
-- Prevents duplicate data in Google Sheets
+### Annual reports
 
-### Export Files
-- Daily snapshots with date partitioning
-- `latest.csv` always points to most recent data
-- Manifest files include metadata and checksums
+Older years remain in the vault archive.
 
 ## Performance Considerations
 

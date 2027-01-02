@@ -42,28 +42,11 @@
 
 ### Export Issues
 
-1. **Google Sheets export failures:**
-   - Verify service account JSON is valid
-   - Check sheet permissions (service account email must have edit access)
-   - Review export bookmark in DuckDB:
-     ```sql
-     SELECT * FROM meta.export_bookmark;
-     ```
-
-2. **CSV export issues:**
-   - Check export paths in .env file
-   - Verify Docker volume mounts
-   - Review manifest.json files for errors
+Check the vault mounts and workbook locks. Resolve conflicting movement IDs before rerunning `build_imart_models`.
 
 ## Backfill Procedures
 
-### Reset Export Bookmarks
-
-1. **Reset Google Sheets bookmark:**
-   ```sql
-   DELETE FROM meta.export_bookmark WHERE dataset = 'marts.bank_finance_analytics';
-   ```
-
+1. Check the source files and ledger before rebuilding.
 2. **Reset ingestion ledger (if needed):**
    ```sql
    DELETE FROM meta.ingest_ledger WHERE filename = 'your_file.csv';
@@ -87,26 +70,6 @@
    ```
 
 ## Key Rotation
-
-### Google Service Account
-
-1. **Generate new service account key:**
-   - Go to Google Cloud Console
-   - Create new service account or rotate existing key
-   - Download new JSON file
-
-2. **Update credentials:**
-   ```bash
-   # Replace the service account file
-   cp new-finance-sheets-writer-prod-sa.json credentials/finance-sheets-writer-prod-sa.json
-
-   # Restart services
-   docker compose restart
-   ```
-
-3. **Update sheet permissions:**
-   - Share target Google Sheet with new service account email
-   - Remove old service account access
 
 ### Environment Variables
 
@@ -134,14 +97,7 @@
    docker compose exec pipeline-worker python -c "import duckdb; print('DuckDB OK')"
    ```
 
-3. **Export verification:**
-   ```bash
-   # Check latest CSV
-   ls -la data/exports/csv/marts_bank_finance_analytics/latest.csv
-
-   # Check manifest
-   cat data/exports/metadata/marts_bank_finance_analytics/dt=*/manifest.json
-   ```
+3. Verify the annual workbook counts in the Dagster export output.
 
 ### Log Analysis
 
@@ -202,7 +158,7 @@
 1. **Weekly:**
    - Review Dagster UI for failed runs
    - Check export file sizes and counts
-   - Verify Google Sheets data freshness
+   - Verify annual workbook freshness
 
 2. **Monthly:**
    - Clean up old export files

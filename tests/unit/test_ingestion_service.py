@@ -120,6 +120,11 @@ def test_marketplace_snapshot_replacement(
         ).fetchall() == [("corrected",), ("product 2",)]
         assert con.execute("select count(*) from prod_meta.ingest_ledger").fetchone() == (2,)
         rows.append({**rows[0], "order_item_num": "2", "item": "product 2"})
+        if platform == "ozon":
+            rows.append({**rows[0], "order_item_num": "01", "item": "duplicate"})
+            assert load() == (0, 0, 0, 1)
+            assert con.execute("select count(*) from prod_raw.ozon_transactions").fetchone() == (2,)
+            rows.pop()
         path.unlink()
         path = folder / f"{platform}_repeat.csv"
         assert load() == (0, 1, 0, 0)

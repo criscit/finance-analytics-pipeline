@@ -5,7 +5,7 @@ models:
     description: >
       Integration mart for investment portfolios, crypto assets and staking accounts across all platforms.
       This view combines spot wallet holdings and earn/staking accounts from Binance, Bybit, and Telegram.
-      Materialized as 'view_assets' for Google Sheets export.
+      Materialized as 'view_assets' for annual XLSX export.
     tags: [integration_marts, crypto, assets, bind, analytics]
     config:
       materialized: view
@@ -63,7 +63,7 @@ models:
         data_type: decimal(10,2)
 
       - name: source
-        description: Data pipeline source marker for Google Sheets sync
+        description: Data pipeline source marker for annual XLSX sync
         data_type: varchar(64)
         data_tests:
           - not_null

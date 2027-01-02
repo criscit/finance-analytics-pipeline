@@ -50,10 +50,6 @@ def mock_environment() -> Any:
         "FINANCE_DATA_DIR_CONTAINER": "/tmp/test_finance",
         "DUCKDB_PATH": "/tmp/test.duckdb",
         "FINANCE_HISTORY_EXPORT_TABLE": "test_table",
-        "GOOGLE_SPREADSHEET_ID": "test_sheet_id",
-        "FINANCE_HISTORY_GOOGLE_SHEET_NAME": "Test",
-        "FINANCE_HISTORY_GOOGLE_TABLE_NAME": "Test Table",
-        "GOOGLE_SA_JSON_PATH": "/tmp/test_sa.json",
     }
 
     with patch.dict(os.environ, env_vars):

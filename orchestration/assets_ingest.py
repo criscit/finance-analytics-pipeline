@@ -51,8 +51,6 @@ BANK_CONFIG = IngestionSourceConfig(
     leaf_label="data type",
     structure_hint="Bank/{source}/<data_type>/",
     leaf_options_factory=_bank_leaf_options,
-    # Legacy marketplace CSVs under Bank/ have their own ingestion route.
-    excluded_tables=frozenset({"ozon_transactions", "wb_transactions"}),
 )
 
 CRYPTO_CONFIG = IngestionSourceConfig(
@@ -71,6 +69,7 @@ MARKETPLACE_CONFIG = IngestionSourceConfig(
     leaf_label="data type",
     structure_hint="Marketplace/{source}/<data_type>/",
     leaf_options_factory=_marketplace_leaf_options,
+    marketplace_only=True,
 )
 
 

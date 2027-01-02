@@ -5,7 +5,7 @@ models:
     description: >
       Unified transactions from banks, crypto platforms, T-Invest, WB and Ozon.
       Each marketplace line carries its allocated wallet movement, including refunds and top-ups.
-      Materialized as 'view_transactions' for Google Sheets export.
+      Materialized as 'view_transactions' for annual XLSX export.
     tags: [integration_marts, transactions, bind, analytics]
     config:
       materialized: view

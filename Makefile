@@ -26,13 +26,9 @@ logs: ## Show logs from pipeline services
 	docker compose logs -f pipeline-worker
 
 .PHONY: monthly
-monthly: ## Scrape WB and Ozon, ingest, build, export to CSV and Sheets, then archive
+monthly: ## Scrape WB and Ozon, ingest, build, export to XLSX, then archive
 	systemctl --user start finance-marketplace.socket
 	docker compose run --rm --no-deps -T etl-dagster-dbt-worker dagster job execute -m orchestration.repo -j monthly_full_pipeline
-
-.PHONY: export-obsidian
-export-obsidian: ## Copy the current Assets and Spendings tabs into the goals vault
-	docker compose run --rm --no-deps -T etl-dagster-dbt-worker dagster job execute -m orchestration.repo -j export_obsidian
 
 .PHONY: build-t-invest
 build-t-invest: ## Refresh T-Invest accounts, holdings and operations locally

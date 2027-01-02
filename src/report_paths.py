@@ -1,4 +1,4 @@
-"""Resolve separate Drive and vault destinations on the host and in Compose."""
+"""Resolve the vault destination on the host and in Compose."""
 
 import os
 from pathlib import Path
@@ -20,16 +20,11 @@ def _directory(container_key: str, host_key: str) -> Path:
     return path
 
 
-def results_dir() -> Path:
-    """Return the DuckDB export directory on the finance mount."""
-    return _directory("FINANCE_DATA_DIR_CONTAINER", "FINANCE_DIR_HOST") / "Results"
-
-
-def snapshots_dir() -> Path:
-    """Keep dated technical snapshots separate from annual CSV archives."""
-    return _directory("FINANCE_DATA_DIR_CONTAINER", "FINANCE_DIR_HOST") / "Archive/Bank/Exports"
-
-
 def obsidian_dir() -> Path:
-    """Return the existing destination for Google Sheets copies."""
+    """Return the existing destination for annual reports."""
     return _directory("FINANCE_OBSIDIAN_DIR", "FINANCE_OBSIDIAN_DIR_HOST")
+
+
+def finance_dir() -> Path:
+    """Return the input and archive root for local statements."""
+    return _directory("FINANCE_DATA_DIR_CONTAINER", "FINANCE_DIR_HOST")

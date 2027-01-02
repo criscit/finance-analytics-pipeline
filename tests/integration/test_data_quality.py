@@ -281,7 +281,7 @@ class TestGreatExpectationsIntegration:
             "validation_count": 5,
         }
 
-        result = run_ge_raw_checkpoints()
+        result = run_ge_raw_checkpoints(None)
 
         # Verify checkpoint was called
         mock_run_checkpoint.assert_called_once()

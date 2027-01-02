@@ -9,14 +9,14 @@ from pathlib import Path
 import duckdb
 import yaml
 
-from src.report_paths import results_dir
+from src.report_paths import finance_dir
 
 CONTRACT = Path(__file__).resolve().parents[2] / "data/contracts/binance_transaction_history.yaml"
 
 
 def statement_paths() -> list[Path]:
     """Find both archived and pending standalone statements."""
-    root = results_dir().parent
+    root = finance_dir()
     return [
         path
         for folder in ("Archive", "To Parse")

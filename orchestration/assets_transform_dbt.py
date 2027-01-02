@@ -6,9 +6,15 @@ Uses ingest_ledger to detect loaded tables and maps to bank tags for model selec
 
 import os
 import subprocess
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
+import duckdb
 from dagster import AssetExecutionContext, MetadataValue, Output, asset
+
+from src.report_paths import obsidian_dir
+from src.workbooks import publish
 
 DUCKDB_PATH = os.getenv("DUCKDB_PATH", "/app/data/warehouse/analytics.duckdb")
 DBT_DIR = os.getenv("DBT_DIR", "/app/transform/dbt")
@@ -175,11 +181,15 @@ def build_imart_models(context: AssetExecutionContext) -> Output[dict[str, Any]]
             f"dbt build failed for imart layer: {build_result.stderr or build_result.stdout[-500:]}"
         )
 
-    context.log.info("Successfully built imart layer")
+    year = datetime.now(ZoneInfo("Europe/Moscow")).year
+    with duckdb.connect(DUCKDB_PATH, read_only=True) as db:
+        counts = publish(db, obsidian_dir(), year)
+    context.log.info("Updated annual workbooks: %s", counts)
     return Output(
         {"status": "success", "build_log": build_result.stdout[-500:]},
         metadata={
             "status": MetadataValue.text("success"),
             "build_log": MetadataValue.text(build_result.stdout[-500:]),
+            "workbooks": MetadataValue.json(counts),
         },
     )

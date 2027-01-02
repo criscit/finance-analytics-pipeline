@@ -8,8 +8,6 @@ requires-python = ">=3.11,<3.13"
 dependencies = [
   "dagster==1.9.0",
   "dagster-webserver==1.9.0",
-  "google-api-python-client==2.142.0",
-  "gspread==6.1.2",
   "python-dotenv==1.0.1",
   "dbt-duckdb>=1.9.6,<2.0.0",
   "duckdb==1.4.1",

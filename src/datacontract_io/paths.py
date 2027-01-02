@@ -32,8 +32,7 @@ def resolve_raw_parquet_path(table_name: str, *, md5_hash: str | None = None) ->
         Full file path if md5_hash provided, otherwise directory path
         e.g., /app/data/raw/t_bank_transactions/abc123def456.parquet
     """
-    base = "/app/data"
-    dir_path = Path(base) / "raw" / table_name
+    dir_path = Path(env("DATA_RAW_DIR", "/app/data/raw")) / table_name
 
     if md5_hash:
         return str(dir_path / f"{md5_hash}.parquet")
@@ -44,7 +43,7 @@ def resolve_contract_path(table_name: str) -> str:
     """
     Resolve path to data contract YAML file.
 
-    Uses DATA_CONTRACTS_PATH if set, otherwise derives from FINANCE_DATA_DIR_CONTAINER.
+    Uses DATA_CONTRACTS_PATH or the project contracts directory.
 
     Args:
         table_name: Name of the table (e.g., 't_bank_transactions')
@@ -52,14 +51,5 @@ def resolve_contract_path(table_name: str) -> str:
     Returns:
         Full path to contract YAML file (e.g., /app/data/contracts/t_bank_transactions.yaml)
     """
-    # Use explicit contracts path if set
-    contracts_dir = os.environ.get("DATA_CONTRACTS_PATH")
-
-    if not contracts_dir:
-        # Fallback: derive from FINANCE_DATA_DIR_CONTAINER
-        base = env("FINANCE_DATA_DIR_CONTAINER", "/app/data/finance")
-        # Extract the parent directory (e.g., /app/data or data)
-        data_dir = Path(base).parent
-        contracts_dir = str(data_dir / "contracts")
-
+    contracts_dir = os.getenv("DATA_CONTRACTS_PATH", "/app/data/contracts")
     return str(Path(contracts_dir) / f"{table_name}.yaml")

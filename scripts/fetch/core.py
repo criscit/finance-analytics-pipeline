@@ -23,7 +23,6 @@ from playwright.sync_api import Download, Locator, Page
 from playwright.sync_api import Error as PlaywrightError
 
 from src.logging_config import get_logger
-from src.utils import get_max_transaction_datetimes_by_platform
 
 logger = get_logger("fetch_sources")
 
@@ -74,7 +73,7 @@ class SourceConfig:
     """Everything needed to fetch one source."""
 
     name: str
-    platform_name: str  # Must match the platform label in transactions.csv.
+    platform_name: str  # Must match the platform label in view_transactions.
     url: str
     out_subdir: tuple[str, ...]
     login_markers: tuple[str, ...]  # URL substrings that indicate a login/auth page
@@ -213,22 +212,6 @@ def write_csv(path: Path, rows: list[dict[str, str]]) -> None:
         writer.writerows(rows)
 
 
-def _read_csv_rows(path: Path) -> list[list[str]]:
-    """Read rows from a CSV file, excluding its header."""
-    if not path.exists():
-        return []
-    with path.open(newline="", encoding="utf-8") as handle:
-        sample = handle.read(4096)
-        handle.seek(0)
-        try:
-            dialect = csv.Sniffer().sniff(sample, delimiters=",;\t")
-        except csv.Error:
-            dialect = csv.excel
-        reader = csv.reader(handle, dialect)
-        next(reader, None)
-        return list(reader)
-
-
 def datetime_to_epoch_ms(value: datetime) -> int:
     """Convert a timezone-aware or local timestamp to epoch milliseconds."""
     return int(value.timestamp() * 1000)
@@ -337,17 +320,3 @@ def resolve_finance_root() -> Path:
 def resolve_to_parse_root() -> Path:
     """Resolve the host 'To Parse' folder from FINANCE_DIR_HOST in .env."""
     return resolve_finance_root() / "To Parse"
-
-
-def get_results_csv_cutoff(platform_name: str) -> datetime | None:
-    """Read the latest platform timestamp from the active transaction report."""
-    results_path = resolve_finance_root() / "Results" / "transactions.csv"
-    rows = _read_csv_rows(results_path)
-    if not rows:
-        return None
-    return get_max_transaction_datetimes_by_platform(rows).get(platform_name)
-
-
-def get_source_cutoff(platform_name: str) -> datetime | None:
-    """Resolve the incremental cutoff for a source."""
-    return get_results_csv_cutoff(platform_name)

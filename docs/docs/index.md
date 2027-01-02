@@ -11,16 +11,13 @@ cd finance-analytics-pipeline
 poetry install
 
 # 2. Configure environment
-cp .env.example .env
-# Edit .env with your paths and Google Sheet ID
+cp env.example .env
+# Set the local finance and vault paths in .env
 
-# 3. Add Google credentials
-# Place finance-sheets-writer-prod-sa.json in credentials/
-
-# 4. Start the pipeline
+# 3. Start the pipeline
 make up
 
-# 5. Access Dagster UI
+# 4. Access Dagster UI
 open http://localhost:3000
 ```
 
@@ -31,11 +28,10 @@ graph TD
     A[CSV Files] --> B[Ingest to DuckDB]
     B --> C[dbt Transform]
     C --> D[Great Expectations]
-    D --> E[CSV Export]
-    D --> F[Google Sheets]
+    D --> F[Annual XLSX]
 
     B --> G[Ingestion Ledger]
-    F --> H[Export Bookmark]
+    F --> H[DataviewJS]
 ```
 
 ## 🏗️ Architecture
@@ -44,7 +40,7 @@ graph TD
 - **Warehouse**: Single DuckDB file (no data lake)
 - **Transforms**: dbt with staging → core → marts
 - **Quality**: Great Expectations checkpoints
-- **Exports**: CSV snapshots + Google Sheets incremental
+- **Exports**: Annual XLSX workbooks
 - **Runtime**: Docker + docker-compose
 
 ## 📁 Project Structure
@@ -63,7 +59,7 @@ finance-analytics-pipeline/
 ## 🔧 Key Features
 
 - **Idempotent**: Ingestion ledger prevents duplicate processing
-- **Incremental**: Google Sheets exports use bookmarks
+- **Incremental**: Workbook updates use movement IDs
 - **Quality**: Data validation before exports
 - **Local**: No cloud dependencies
 - **Windows-friendly**: Proper path handling and Docker volumes

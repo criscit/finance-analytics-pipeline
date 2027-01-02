@@ -2,7 +2,7 @@
 
 ## System Overview
 
-The Finance Analytics Pipeline is a local data pipeline designed to process CSV files and export results to both CSV files and Google Sheets.
+The Finance Analytics Pipeline is a local data pipeline designed to process local statements and publish annual XLSX workbooks in Obsidian.
 
 ## Core Components
 
@@ -30,8 +30,7 @@ The Finance Analytics Pipeline is a local data pipeline designed to process CSV 
 - **Integration**: Runs after dbt transformations
 
 ### 5. Exports
-- **CSV Snapshots**: Full daily exports with metadata
-- **Google Sheets**: Incremental updates with bookmarks
+- **Annual workbooks** in the local vault
 - **Manifests**: Export metadata (row count, MD5, timestamps)
 
 ## Data Flow
@@ -43,8 +42,7 @@ sequenceDiagram
     participant DuckDB as DuckDB
     participant dbt as dbt Transform
     participant GE as Great Expectations
-    participant CSVExp as CSV Export
-    participant Sheets as Google Sheets
+    participant XLSX as Annual workbook
 
     CSV->>Ingest: New CSV files
     Ingest->>DuckDB: Load to staging tables
@@ -56,38 +54,27 @@ sequenceDiagram
     GE->>DuckDB: Validate data quality
     GE->>GE: Generate validation report
 
-    CSVExp->>DuckDB: Read marts tables
-    CSVExp->>CSVExp: Write CSV snapshots
-    CSVExp->>CSVExp: Generate manifests
-
-    Sheets->>DuckDB: Read new data
-    Sheets->>Sheets: Append to Google Sheets
-    Sheets->>DuckDB: Update export bookmark
+    DuckDB->>XLSX: Publish Spendings, Assets and PnL
 ```
 
 ## File System Layout
 
 ### Host Paths (Windows-friendly)
 ```
-G:/USER/DATA/FINDNA/           # Import CSV files
-G:/USER/DATA/FINDNA/RESULT/    # Export CSV files
+Local files (To Parse, Scraped, Archive)
 ```
 
 ### Container Paths
 ```
 /app/data/raw/                 # CSV import directory
 /app/data/warehouse/           # DuckDB storage
-/app/data/exports/csv/          # CSV export directory
-/app/data/exports/metadata/     # Export metadata
 ```
 
 ## Volume Mounts
 
 ```yaml
 volumes:
-  - "${FINANCE_DIR_HOST}:${FINANCE_DATA_DIR_CONTAINER}:rw"           # Finance data imports and exports
   - ./data/warehouse:/app/data/warehouse           # DuckDB persistence
-  - ./credentials:/app/credentials:ro              # Google credentials
 ```
 
 ## Idempotency Mechanisms
@@ -122,8 +109,7 @@ CREATE TABLE meta.export_bookmark(
 - Failed validations prevent downstream processing
 
 ### 3. Export Reliability
-- CSV exports include MD5 checksums for integrity
-- Google Sheets exports use bookmarks to prevent duplicates
+- Annual reports use movement IDs to prevent duplicate transactions.
 
 ## Performance Considerations
 
@@ -138,20 +124,17 @@ CREATE TABLE meta.export_bookmark(
 - Incremental models where applicable
 
 ### 3. Export Efficiency
-- CSV snapshots: Full daily exports
-- Google Sheets: Incremental updates only
+- Annual reports use movement IDs to prevent duplicate transactions.
 - Batch processing for large datasets
 
 ## Security
 
 ### 1. Credentials
-- Google service account JSON mounted read-only
 - No credentials in version control
 - Environment variables for configuration
 
 ### 2. Data Access
 - Local processing only
-- No external data transmission except Google Sheets
 - DuckDB file permissions controlled by host system
 
 ## Monitoring
